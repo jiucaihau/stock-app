@@ -11,8 +11,8 @@ const DEF = {
 };
 // 合約歷史：months 是每月小計（打開 app 就有），data 是點過的月份明細
 const newHist = () => ({ months: [], data: {}, busy: {}, err: {} });
-const S = { exp: new Set(), mp: {}, div: {}, tab: 'home', db: { trades: [], positions: [], usdt: [], prices: [], config: [] }, usdt: [], trades: [], pend: [], positions: [], prices: {}, cfg: structuredClone(DEF), bad: 0,
-  ok: { trades: 0, positions: 0, usdt: 0, prices: 0, config: 0 }, uform: null, loadErr: '', slow: false, cacheAt: 0,
+const S = { exp: new Set(), mp: {}, div: {}, tab: 'home', db: { trades: [], positions: [], usdt: [], prices: [], config: [], cash: [], day: [] }, usdt: [], cash: [], day: [], trades: [], pend: [], positions: [], prices: {}, cfg: structuredClone(DEF), bad: 0,
+  ok: { trades: 0, positions: 0, usdt: 0, prices: 0, config: 0, cash: 0, day: 0 }, uform: null, cform: null, cTab: 'tw', homeOpen: false, loadErr: '', slow: false, cacheAt: 0,
   auto: {}, autoErr: {}, twErr: '', twAt: 0, hol: [], rt: {}, rtErr: {}, rtMsg: '', rtSkip: {}, busyQ: {}, liveBusy: false, filter: 'all', only: '', quoted: false, quotedTw: false, secD: { o: {}, t: {} }, snap: null, month: '', ctab: 'perp', pm: '', shown: 100, hist: newHist(), ty: {}, gv: '', gb: 'ledger', form: null, saving: false, back: 'pos', watch: '', rg: null, hp: {}, hpErr: {}, hpBusy: {}, lists: null, listBusy: false, listErr: {}, q: '', qm: '' };
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -52,12 +52,12 @@ const getSort = () => { const [k, d] = store.get('sort').split(':'); return Core
 const lr = (v, mx) => `<div class="db" aria-hidden="true"><span>${v < 0 ? `<i style="width:${-v / mx * 100}%;background:var(--dn)"></i>` : ''}</span><span>${v > 0 ? `<i style="width:${v / mx * 100}%;background:var(--up)"></i>` : ''}</span></div>`;
 // ---------- 本日、本週、本月、自訂（持倉與記帳共用） ----------
 // 起點 = 開始日前一天的收盤價（加密與合約用台灣時間半夜 12 點），終點 = 現在，或結束日的收盤價
-const VER = 'v18'; // 要和 sw.js 的版本一起改
+const VER = 'v19'; // 要和 sw.js 的版本一起改
 const PER = { d: '本日', w: '本週', m: '本月', c: '自訂' }, LG = { mk: '商品', sec: '類股', tag: '標籤' };
 const getPer = () => PER[store.get('per')] ? store.get('per') : 'd';
 const getPper = () => PER[store.get('pper')] ? store.get('pper') : '';
-const KIND_N = { tw: '台股', us: '美股代幣現貨', cr: '加密貨幣現貨', up: '合約', cp: '合約' };
-const natOf = (k) => kindOf(k) === 'tw' ? 'TWD' : 'USDT', symK = (k) => k.slice(k.indexOf(':') + 1);
+const KIND_N = { tw: '台股', us: '美股代幣現貨', cr: '加密貨幣現貨', up: '合約', cp: '合約', day: '當沖損益' };
+const natOf = (k) => kindOf(k) === 'tw' || kindOf(k) === 'day' ? 'TWD' : 'USDT', symK = (k) => k.slice(k.indexOf(':') + 1);
 function span(per) {
   const t = localNow().slice(0, 10);
   if (per !== 'c') return { from: Core.periodStart(per, t), to: t };
@@ -149,11 +149,12 @@ function ledger(C, per, R0) {
   C.sp.realized.filter((r) => inR(r.t)).forEach((r) => R.push({ t: r.t, k: r.mk + ':' + r.sym, name: r.name ? r.name + ' ' + r.sym : r.sym, what: r.kind === 'div' ? '現金股利' : '賣出 ' + f(r.qty, 8) + ' @ ' + fp(r.px), net: r.net }));
   C.parts.filter(({ e }) => inR(e.t)).forEach(({ p, c, e }) => R.push({ t: e.t, id: p.id, k: (p.mk === 'us' ? 'up:' : 'cp:') + p.sym, name: p.sym, what: (c.dir > 0 ? '做多' : '做空') + (e.last ? '平倉' : '部分平倉'), net: e.net }));
   for (const d of Object.values(S.hist.data)) d.list.filter((p) => !p.del).forEach((p) => { const c = Core.perp(p); if (inR(c.closeT)) R.push({ t: c.closeT, id: p.id, k: (p.mk === 'us' ? 'up:' : 'cp:') + p.sym, name: p.sym, what: c.sum ? '整月總額' : (c.dir > 0 ? '做多' : '做空') + '平倉', net: c.net }); });
+  Core.dayTrades(S.day, D.from, D.to).list.forEach((e) => R.push({ t: e.t, k: 'day:day', name: '當沖損益', what: Core.num(e.net) >= 0 ? '當沖賺' : '當沖虧', net: Core.num(e.net) }));
   R.sort((a, b) => b.t.localeCompare(a.t));
   D.items.forEach((i) => { if (i.du !== null) du[i.k] = (du[i.k] || 0) + i.du; });
   return { ...D, R, du };
 }
-const grpKey = (k, by) => { const kind = kindOf(k); if (by === 'mk') return [KIND_N[kind]]; const x = secOf(kind, symK(k)); return by === 'tag' ? (x.tags.length ? x.tags : ['沒有標籤']) : [x.n]; };
+const grpKey = (k, by) => { const kind = kindOf(k); if (kind === 'day') return ['當沖損益']; if (by === 'mk') return [KIND_N[kind]]; const x = secOf(kind, symK(k)); return by === 'tag' ? (x.tags.length ? x.tags : ['沒有標籤']) : [x.n]; };
 // 依商品、類股或標籤加總。金額分台幣和 USDT 兩堆，有 USDT 平均成本才合起來
 function lgroups(L, by) {
   const G = new Map(), addTo = (g, k, f2, v) => { if (!G.has(g)) G.set(g, { g, r: { TWD: 0, USDT: 0 }, u: { TWD: 0, USDT: 0 }, n: 0, ks: new Set(), miss: new Set() }); const x = G.get(g); x[f2][natOf(k)] += v; x.ks.add(k); if (f2 === 'r') x.n++; };
@@ -224,9 +225,9 @@ function ledgerPage() {
   if (by === 'tag') o += '<div class="s">同一檔有好幾個標籤時，每個標籤都會算一次，所以各組加起來可能比合計多。</div>';
   o += `<h2>已實現明細</h2><div>${L.R.slice(0, S.shown).map(entryRow).join('') || '<div class="s">這段期間沒有賣出、股利或平倉。</div>'}</div>`;
   if (L.R.length > S.shown) o += `<button class="btn" data-a="more">再顯示 100 筆（還有 ${f(L.R.length - S.shown, 0)} 筆）</button>`;
-  return o + '<div class="s">已實現：賣出、股利、合約平倉的淨損益（已扣手續費與稅），日期照成交時間。合約部分平倉當天就算，資金費等平完再算。未實現的變化：終點的未實現損益減掉起點的，新買的從買進價算，賣掉的算到 0（賺賠已經在已實現）。台股除息或分割後股價會下降，有記現金股利的會加在已實現，分割要記「數量調整」才會對。一週從星期一開始。</div></main>';
+  return o + '<div class="s">已實現：賣出、股利、合約平倉、當沖損益的淨損益（已扣手續費與稅），日期照成交時間。當沖損益是扣掉手續費和稅後直接記的結果，自成一類，不算進合約筆數與勝率，也不算投入本金。合約部分平倉當天就算，資金費等平完再算。未實現的變化：終點的未實現損益減掉起點的，新買的從買進價算，賣掉的算到 0（賺賠已經在已實現）。台股除息或分割後股價會下降，有記現金股利的會加在已實現，分割要記「數量調整」才會對。一週從星期一開始。</div></main>';
 }
-const entryRow = (e) => { const kind = kindOf(e.k); return `<button class="row item" ${e.id ? `data-a="detail" data-v="${esc(e.id)}"` : `data-a="hold" data-v="${esc(e.k)}"`}><span><span class="b">${esc(e.name)}</span><br><span class="s">${when(e.t)}　${esc(e.what)}　${esc(KIND_N[kind])}・${esc(secOf(kind, symK(e.k)).n)}</span></span><span class="b ${cls(e.net)}" style="flex:none">${shown(e.net, natOf(e.k), 1)}</span></button>`; };
+const entryRow = (e) => { const kind = kindOf(e.k); const tail = kind === 'day' ? KIND_N[kind] : `${esc(KIND_N[kind])}・${esc(secOf(kind, symK(e.k)).n)}`; const inner = `<span><span class="b">${esc(e.name)}</span><br><span class="s">${when(e.t)}　${esc(e.what)}　${tail}</span></span><span class="b ${cls(e.net)}" style="flex:none">${shown(e.net, natOf(e.k), 1)}</span>`; return kind === 'day' ? `<div class="row item" style="cursor:default">${inner}</div>` : `<button class="row item" ${e.id ? `data-a="detail" data-v="${esc(e.id)}"` : `data-a="hold" data-v="${esc(e.k)}"`}>${inner}</button>`; };
 // ---- 點進去看裡面有什麼 ----
 const fullName = (k, L) => { const i = L?.items.find((y) => y.k === k && y.name) || S.trades.findLast((t) => t.mk + ':' + t.sym === k && t.name); return i?.name || ''; };
 function memRow(k, name, right, sub) { const s = symK(k); return `<button type="button" class="row item" data-a="symIn" data-v="${esc(k)}"><span><b>${esc(name || s)}</b>${name ? ` <span class="s">${esc(s)}</span>` : ''} <span class="tag">${KIND_N[kindOf(k)]}</span><br><span class="s">${sub}</span></span><span class="r b" style="flex:none">${right}</span></button>`; }
@@ -441,31 +442,45 @@ function home() {
   const tot = sum('v'), u = sum('u'), cost = sum('cost'), miss = G.reduce((a, g) => a + g.miss, 0);
   const expo = C.open.reduce((a, o) => a + (o.m?.exposure || 0), 0), expoMiss = C.open.some((o) => !o.m);
   const mon = localNow().slice(0, 7), mc = monthAgg(C, mon), mnet = mc.net, noLev = C.open.filter((o) => o.p.noLev).length;
-  const part = miss || noFx.length;
+  const part = miss || noFx.length, L = ledger(C, 'd'), star = '＊＊＊＊', H = hd ? () => star : (v) => v, cards = homePos(C, L, H);
+  const posFold = `<div class="card fold" style="gap:0"><button class="row" data-a="homeOpen" aria-expanded="${S.homeOpen}"><span><span class="b">全部部位</span><br><span class="s">${cards.length} 個・${hd ? star : (usable.length ? money(tot, cur) : '無法計算')}</span></span><span class="s">${S.homeOpen ? '收起 ⌃' : '展開 ›'}</span></button>${S.homeOpen ? `<div class="foldBody">${cards.map((y) => y.h()).join('') || '<div class="s">目前沒有持有部位。</div>'}<div class="s">點卡片看這檔的交易。金額照最上面選的幣別，現價和均價是原本的報價。合約的「成本」是保證金。</div></div>` : ''}</div>`;
   return `<header style="align-items:flex-start"><div class="col" style="gap:16px;flex:1"><div class="row"><h1>總覽</h1><span class="row" style="gap:6px"><button class="eye" data-a="tab" data-v="set" aria-label="設定">${ic('set')}</button></span></div>
 <div><div class="hs" style="display:flex;align-items:center">持倉總值${part ? '（只算有報價的部分）' : ''}<button class="eye" data-a="hide" aria-label="${hd ? '顯示' : '隱藏'}金額" aria-pressed="${hd}">${ic('eye')}</button></div><div class="big">${hd ? '＊＊＊＊＊＊' : G.length ? (usable.length ? money(tot, cur) : '無法計算') : money(0, cur)}</div>
 </div></div></header>
 <main>${notices(C)}
 ${part ? `<div class="warn" role="alert">${miss ? `<span>${miss} 個部位沒有當期報價，沒有列入。</span><button class="lnk" style="color:inherit;text-align:left;text-decoration:underline" data-a="tab" data-v="pos">到持倉補上報價</button>` : ''}${noFx.length ? `<span>${noFx.map((g) => g.n).join('、')}需要 USDT 購買紀錄才能換算（${esc(x.label)}）。</span><button class="lnk" style="color:inherit;text-align:left;text-decoration:underline" data-a="tab" data-v="usdt">記 USDT 購買紀錄</button>` : ''}</div>` : ''}
-${G.length ? homeTop(C, { tot, u, cost, cur, hd, ok: usable.length > 0 }) : ''}
+${G.length ? homeTop(C, { tot, u, cost, cur, hd, ok: usable.length > 0, L }) : ''}
+${capitalCard(H)}
 ${ledgerCard(C)}
+${posFold}
 ${G.length ? `<h2>資產分布</h2>${tot > 0 ? `<div class="bar" aria-hidden="true">${usable.map((g) => `<i style="flex:${Math.max(g.v, 0)} 0 0;background:${g.color}"></i>`).join('')}</div>` : ''}
 <div>${G.map((g) => `<button class="row item" data-a="dist" data-v="${g.k}"><span class="row"><i class="dot" style="background:${g.color}"></i><span><span class="b">${g.n}</span><br><span class="s">${g.k === 'pp' ? '保證金 + 未實現損益' : g.count + ' 檔'}${g.miss ? `，${g.miss} 個缺報價` : ''}</span></span></span><span class="r"><span class="b">${g.none ? '缺報價' : hd ? '＊＊＊＊' : g.v === null ? money(g.raw, g.nat) : money(g.v, cur)}</span><br><span class="s">${g.none ? '' : g.v === null ? '缺匯率' : tot > 0 ? f(g.v / tot * 100, 1, 1) + '%' : ''} ›</span></span></button>`).join('')}</div>`
     : loaded() ? `<div class="card"><h2>還沒有任何交易</h2><div>按下方「記一筆」輸入第一筆，會存進你的 Google 試算表「庫存」。</div><button class="btn pri" data-a="tab" data-v="add">記第一筆</button></div>` : ''}
 ${noLev ? `<div class="s">${noLev} 個合約還沒有槓桿資料，先當 1 倍計算，保證金和合約權益會偏高。到「持倉」的明細填上槓桿就會修正。</div>` : ''}<div class="g2"><div class="card" style="gap:3px"><span class="s">合約曝險（名目）</span><span class="b" style="font-size:19px">${hd ? '＊＊＊＊' : C.open.length ? (expoMiss && !expo ? '缺報價' : shown(expo, 'USDT')) : shown(0, 'USDT')}</span><span class="s">${expoMiss ? '有部位缺報價' : '不計入總值'}</span></div>
 <button class="card" style="gap:3px;border:0;text-align:left" data-a="month" data-v="${mon}"><span class="s">本月合約已實現</span><span class="b ${cls(mnet)}" style="font-size:19px">${hd ? '＊＊＊＊' : shown(mnet, 'USDT', 1)}</span><span class="s">平完 ${mc.n} 筆${mc.np ? `、部分 ${mc.np} 次` : ''}，看明細</span></button></div>
 <div class="card" style="gap:4px"><div class="row"><span>報價</span><button class="lnk" data-a="live" ${S.liveBusy ? 'disabled' : ''}>${S.liveBusy ? '更新中…' : '全部更新'}</button></div><span class="s">${liveText()}</span>
-</div><button class="card" style="gap:3px;border:0;text-align:left" data-a="tab" data-v="usdt"><span class="row" style="width:100%"><span>1 USDT = ${x.ok ? f(x.px, 4) + ' TWD' : '尚未設定'}</span><span class="lnk">USDT 紀錄 ›</span></span><span class="s">${esc(x.label)}</span></button>
+</div>
 <div class="s">總值只算持倉，不含閒置現金。${uTxt()}</div></main>`;
 }
-// 總覽最上面一排：今日損益、未實現損益、市值／本金；下面列出全部部位
+// 總覽本金卡：一律台幣，跟隱藏金額一起遮住
+function capitalCard(H) {
+  const k = Core.capital(S.cash, S.usdt);
+  return `<div class="card" style="gap:10px"><div class="row" style="align-items:flex-start"><span><span class="s">總投入本金</span><br><b style="font-size:24px">${H(money(k.total, 'TWD'))}</b></span>${k.extra > 0 ? `<span class="s r" style="flex:1">本金已全部拿回，另外多拿 ${H(money(k.extra, 'TWD'))}</span>` : ''}</div>
+<div class="g2" style="gap:8px"><div class="cp"><span class="s">台股本金</span><b>${H(money(k.tw, 'TWD'))}</b><span class="s">${H(`放入 ${money(k.twIn, 'TWD')}・拿出 ${money(k.twOut, 'TWD')}`)}</span></div>
+<div class="cp"><span class="s">U 本金（花的台幣）</span><b>${H(money(k.u, 'TWD'))}</b><span class="s">${H(`剩 ${f(k.qty, 2)} U・平均成本 ${k.rate === null ? '—' : f(k.rate, 4) + ' TWD'}`)}</span></div></div>
+<div class="g2" style="gap:8px"><button class="btn" data-a="capTab" data-v="tw">記台股資金進出</button><button class="btn" data-a="capTab" data-v="u">記買賣 U</button></div>
+<div class="s">台股本金＝放入−拿出；U 本金＝買 U 付的台幣−賣 U 拿回的台幣。買 U 的台幣另外算，不進出台股本金；不含當沖損益。</div></div>`;
+}
+// 總覽最上面一排：今日損益、未實現損益、市值／成本
 function homeTop(C, o) {
-  const L = ledger(C, 'd'), b = busyT(L), t = both(addC(sumR(L), sumU(L)), 1), x = fx(), star = '＊＊＊＊', H = o.hd ? () => star : (v) => v;
-  const cv = (v, nat) => v === null || v === undefined ? null : nat === o.cur ? v : x.ok ? (o.cur === 'TWD' ? v * x.px : v / x.px) : null;
-  const list = [...C.open.map((y) => ({ v: cv(y.m ? y.m.equity : null, 'USDT'), h: () => perpCard(y, { D: L, H }) })), ...C.rows.map((r) => ({ v: cv(r.val, r.mk === 'tw' ? 'TWD' : 'USDT'), h: () => spotCard(r, { D: L, H }) }))]
+  const L = o.L || ledger(C, 'd'), b = busyT(L), t = both(addC(sumR(L), sumU(L)), 1), star = '＊＊＊＊';
+  return `<div class="sum"><button data-a="dayL"><span class="s">今日損益</span><b>${o.hd ? star : b || noU(t.h)}</b><small class="s">看記帳 ›</small></button><div><span class="s">未實現損益</span><b class="${cls(o.u)}">${o.ok ? (o.hd ? star : noU(money(o.u, o.cur, 1))) : '—'}</b><small class="${cls(o.u)}">${o.hd ? star : o.ok && o.cost ? pct(o.u / o.cost) : '&nbsp;'}</small></div><div><span class="s">市值／成本</span><b>${o.ok ? (o.hd ? star : noU(money(o.tot, o.cur))) : '—'}</b><small class="s">${o.ok ? (o.hd ? star : noU(money(o.cost, o.cur))) : '&nbsp;'}</small></div></div>`;
+}
+function homePos(C, L, H) {
+  const x = fx(), cur = curOf();
+  const cv = (v, nat) => v === null || v === undefined ? null : nat === cur ? v : x.ok ? (cur === 'TWD' ? v * x.px : v / x.px) : null;
+  return [...C.open.map((y) => ({ v: cv(y.m ? y.m.equity : null, 'USDT'), h: () => perpCard(y, { D: L, H }) })), ...C.rows.map((r) => ({ v: cv(r.val, r.mk === 'tw' ? 'TWD' : 'USDT'), h: () => spotCard(r, { D: L, H }) }))]
     .sort((a, z) => (a.v === null) - (z.v === null) || (z.v ?? 0) - (a.v ?? 0));
-  return `<div class="sum"><button data-a="dayL"><span class="s">今日損益</span><b>${o.hd ? star : b || noU(t.h)}</b><small class="s">看記帳 ›</small></button><div><span class="s">未實現損益</span><b class="${cls(o.u)}">${o.ok ? (o.hd ? star : noU(money(o.u, o.cur, 1))) : '—'}</b><small class="${cls(o.u)}">${o.ok && o.cost ? pct(o.u / o.cost) : '&nbsp;'}</small></div><div><span class="s">市值／本金</span><b>${o.ok ? (o.hd ? star : noU(money(o.tot, o.cur))) : '—'}</b><small class="s">${o.ok ? (o.hd ? star : noU(money(o.cost, o.cur))) : '&nbsp;'}</small></div></div>
-<h2>全部部位 <span class="s">${list.length} 個，市值大的在上面</span></h2><div>${list.map((y) => y.h()).join('')}</div><div class="s">點卡片看這檔的交易。金額照最上面選的幣別，現價和均價是原本的報價。合約的「本金」是保證金。</div>`;
 }
 function liveText() {
   const ks = needed(), bk = ks.filter((k) => !k.startsWith('tw:')), b = bk.map((k) => S.auto[k]?.at).filter(Boolean), last = b.length ? Math.max(...b) : 0;
@@ -559,8 +574,8 @@ function posPage() {
 // ---------- 統計：已實現長條圖、每天賺賠日曆、分布與集中度、股利 ----------
 const ST = { a: '已實現', b: '日曆', t: '市值趨勢', d: '分布', c: '股利' };
 const getSt = () => ST[store.get('st')] ? store.get('st') : 'a';
-const KIND4 = { tw: '台股', us: '美股代幣', cr: '加密現貨', cp: '加密合約', up: '美股合約' };
-const K0 = () => ({ tw: 0, us: 0, cr: 0, cp: 0, up: 0, pp: 0, n: 0 }); // pp：還分不出加密或美股的合約（試算表程式是舊版，或手機裡的舊資料）
+const KIND4 = { tw: '台股', us: '美股代幣', cr: '加密現貨', cp: '加密合約', up: '美股合約', day: '當沖損益' };
+const K0 = () => ({ tw: 0, us: 0, cr: 0, cp: 0, up: 0, pp: 0, day: 0, n: 0 }); // pp：還分不出加密或美股的合約（試算表程式是舊版，或手機裡的舊資料）；day 當沖損益（台幣）
 const ym1 = (m, n) => { const [y, mo] = m.split('-').map(Number), t = y * 12 + mo - 1 + n; return `${Math.floor(t / 12)}-${pad(t % 12 + 1)}`; };
 // 把 { TWD, USDT } 換成一個數字；沒有 USDT 平均成本又兩種都有，就是 null
 const one = (o) => both(o).v;
@@ -573,10 +588,11 @@ function realMonths(C) {
   const M = {}, add = (m, k, v) => { if (!M[m]) M[m] = K0(); M[m][k] += v; M[m].n++; };
   C.sp.realized.forEach((r) => add(r.t.slice(0, 7), r.mk, r.net));
   C.parts.forEach(({ p, e }) => add(e.t.slice(0, 7), p.mk === 'us' ? 'up' : 'cp', e.net));
+  S.day.filter((r) => !r.del).forEach((r) => add(r.t.slice(0, 7), 'day', Core.num(r.net)));
   S.hist.months.forEach((x) => { const net = x.net || 0; if (Number.isFinite(x.us)) { add(x.m, 'up', x.us); add(x.m, 'cp', net - x.us); } else add(x.m, 'pp', net); }); // us：這個月小計裡屬於美股合約的部分
   return M;
 }
-const natSum = (o, k) => ({ TWD: !k || k === 'tw' ? o.tw : 0, USDT: !k ? o.us + o.cr + o.cp + o.up + o.pp : k === 'tw' ? 0 : o[k] });
+const natSum = (o, k) => ({ TWD: !k ? o.tw + o.day : k === 'tw' ? o.tw : k === 'day' ? o.day : 0, USDT: !k ? o.us + o.cr + o.cp + o.up + o.pp : k === 'tw' || k === 'day' ? 0 : o[k] });
 const addK = (l) => l.reduce((a, o) => { for (const q in a) a[q] += o[q]; return a; }, K0());
 function barSeries(M, per, y) {
   const Z = K0(), mm = (m) => M[m] || Z, now = localNow().slice(0, 7);
@@ -588,7 +604,7 @@ function barSeries(M, per, y) {
 }
 function statA(C) {
   const M = realMonths(C), per = ['m', 'q', 'y'].includes(store.get('stP')) ? store.get('stP') : 'm', k = KIND4[store.get('stK')] ? store.get('stK') : '';
-  const now = localNow(), y = S.stY || +now.slice(0, 4), L = barSeries(M, per, y), kn = k === 'tw' ? 'TWD' : 'USDT', cur = k ? curFor(kn) : curOf();
+  const now = localNow(), y = S.stY || +now.slice(0, 4), L = barSeries(M, per, y), kn = k === 'tw' || k === 'day' ? 'TWD' : 'USDT', cur = k ? curFor(kn) : curOf();
   // 金額和單位要一起換：amt 換過的數字，下面 mon 一定用同一個 cur 標
   const amt = (q) => k ? cvt(q[k], kn) : one(natSum(q, k)), vals = L.map((b) => b.fut ? 0 : amt(b.o)), bad = vals.some((v) => v === null);
   let pick = S.stI; if (!(pick >= 0 && pick < L.length) || L[pick].fut) pick = L.reduce((a, b, i) => (b.fut ? a : i), 0);
@@ -602,9 +618,9 @@ function statA(C) {
 <div class="bars" role="group" aria-label="已實現長條圖"><i class="zero"></i>${L.map((b, i) => { const v = vals[i] || 0, h = Math.abs(v) / mx * 100; return `<button class="bcol" data-a="stI" data-v="${i}" aria-pressed="${i === pick}" ${b.fut ? 'disabled' : ''} aria-label="${esc(b.t)} ${hd ? '' : esc(mon(vals[i]))}"><span class="ht">${v > 0 ? `<i style="height:${h}%;background:var(--up)"></i>` : ''}</span><span class="hb2">${v < 0 ? `<i style="height:${h}%;background:var(--dn)"></i>` : ''}</span></button>`; }).join('')}</div>
 <div class="lab">${L.map((b) => `<span>${b.l}</span>`).join('')}</div></div>`;
   if ((k === 'cp' || k === 'up') && Math.abs(sumAll.pp) > 1e-9) o += `<div class="warn">合約歷史裡有 ${hd ? star : shown(sumAll.pp, 'USDT', 1)} 還分不出是加密還是美股，沒有算在上面。請到設定按「重新讀取」；還是一樣的話，是試算表程式還沒更新。</div>`;
-  const rows = (k ? [k] : [...Object.keys(KIND4), 'pp']).map((q) => ({ q, v: sel.o[q], nat: q === 'tw' ? 'TWD' : 'USDT' })).filter((r) => Math.abs(r.v) > 1e-9);
+  const rows = (k ? [k] : [...Object.keys(KIND4), 'pp']).map((q) => ({ q, v: sel.o[q], nat: q === 'tw' || q === 'day' ? 'TWD' : 'USDT' })).filter((r) => Math.abs(r.v) > 1e-9);
   o += `<div class="card" style="gap:0"><b style="padding-bottom:6px">${sel.t}的組成</b>${rows.map((r) => `<div class="row item" style="cursor:default"><span>${KIND4[r.q] || '合約（還沒分類）'}</span><b class="${cls(r.v)}">${hd ? star : shown(r.v, r.nat, 1)}</b></div>`).join('') || '<div class="s">這段期間沒有已實現損益。</div>'}</div>`;
-  return o + `<div class="s">已實現＝賣出股票與現貨、平倉合約（部分平倉當天就算）、現金股利，都已扣手續費和稅。合約歷史和整月總額照月份算。只有每月總額的平台看不到標的，全部算在加密合約。${uTxt()}</div>`;
+  return o + `<div class="s">已實現＝賣出股票與現貨、平倉合約（部分平倉當天就算）、現金股利、當沖損益，都已扣手續費和稅。當沖損益自成一類，不算合約筆數與勝率，也不算投入本金。合約歷史和整月總額照月份算。只有每月總額的平台看不到標的，全部算在加密合約。${uTxt()}</div>`;
 }
 // ---- D 分布：類股或商品的圓餅圖，和每一檔佔多少 ----
 const PIE = ['#fcd535', '#e8e8e8', '#c98a2b', '#8c8c8c', '#f0b35a', '#5a5a5a', '#d9c99a', '#3d3d3d'];
@@ -752,7 +768,7 @@ function monthPx(C, ym, days) {
   return 'busy';
 }
 const kTxt = (v, cur) => { const a = Math.abs(v); if (cur === 'TWD' ? a >= 1e4 : a >= 1e3) return sg(v / 1000, a >= 1e5 ? 0 : 1) + 'k'; return sg(v, cur === 'TWD' || a >= 100 ? 0 : 1); };
-const keyName = (k) => { const kind = kindOf(k), s = symK(k); if (kind === 'up' || kind === 'cp') return s + ' 合約'; const n = S.trades.findLast((t) => t.mk === kind && t.sym === s && t.name)?.name; return n ? n + ' ' + s : s; };
+const keyName = (k) => { const kind = kindOf(k), s = symK(k); if (kind === 'day') return '當沖損益'; if (kind === 'up' || kind === 'cp') return s + ' 合約'; const n = S.trades.findLast((t) => t.mk === kind && t.sym === s && t.name)?.name; return n ? n + ' ' + s : s; };
 function statB(C) {
   const today = localNow().slice(0, 10), ym = S.calM && S.calM <= today.slice(0, 7) ? S.calM : today.slice(0, 7), cur = curOf(), hd = hidden();
   const days = []; for (let d = ym + '-01'; d.slice(0, 7) === ym && d <= today; d = Core.isoAdd(d, 1)) days.push(d);
@@ -772,7 +788,7 @@ function statB(C) {
     const rows = Object.entries(m).filter(([, v]) => Math.abs(v) > 1e-9).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])), tot = both(addC(sumR(L), sumU(L)), 1);
     o += `<div class="card" style="gap:0"><div class="row" style="padding-bottom:6px"><b>${dS(sel.d)} 每檔賺賠</b><b>${hd ? '＊＊＊＊' : busyT(L) || tot.h}</b></div>${rows.map(([k, v]) => `<div class="row item" style="cursor:default"><span class="el">${esc(keyName(k))}</span><b class="${cls(v)}">${hd ? '＊＊＊＊' : shown(v, natOf(k), 1)}</b></div>`).join('') || '<div class="s">這天沒有變化。</div>'}${missText(L)}</div>`;
   }
-  return o + '<div class="s">每天＝那天的已實現＋未實現變化（和記帳頁「自訂」選同一天一樣），從前一天收盤算到那天收盤，今天算到現在。加密與合約用台灣時間半夜 12 點。台股休市的日子台股是 0。有 * 的日子有標的缺價格。</div>';
+  return o + '<div class="s">每天＝那天的已實現（含當沖損益）＋未實現變化（和記帳頁「自訂」選同一天一樣），從前一天收盤算到那天收盤，今天算到現在。加密與合約用台灣時間半夜 12 點。台股休市的日子台股是 0。有 * 的日子有標的缺價格。</div>';
 }
 // ---- C 股利：今年已領、已公告待領、預估（去年同期每股配息 × 現在股數） ----
 function divCodes() {
@@ -891,16 +907,21 @@ function closedPage() {
     o += S.pm ? perpMonth(C, S.pm) : perpMonths(C);
   } else {
     const l = C.sp.realized.filter((r) => r.t.startsWith(mon)).sort((a, b) => b.t.localeCompare(a.t)), t = (tw) => l.filter((r) => (r.mk === 'tw') === tw).reduce((a, r) => a + r.net, 0);
-    if (!l.length) return o + '<div class="card">這個月沒有賣出或股利記錄。</div></main>';
-    o += `<div class="g2"><div class="card" style="gap:3px"><span class="s">台股</span><span class="b ${cls(t(true))}" style="font-size:19px">${shown(t(true), 'TWD', 1)}</span></div><div class="card" style="gap:3px"><span class="s">美股代幣與加密</span><span class="b ${cls(t(false))}" style="font-size:19px">${shown(t(false), 'USDT', 1)}</span></div></div><div>`
-      + l.map((r) => `<button class="row item" data-a="hold" data-v="${esc(r.mk + ':' + r.sym)}"><span><span class="b">${esc(r.name ? r.name + ' ' + r.sym : r.sym)}</span><br><span class="s">${when(r.t)}　${r.kind === 'div' ? '現金股利' : '賣出 ' + f(r.qty, 8) + ' @ ' + fp(r.px)}</span></span><span class="b ${cls(r.net)}">${shown(r.net, r.mk === 'tw' ? 'TWD' : 'USDT', 1)}</span></button>`).join('') + '</div><div class="s">點一筆可以看這檔的全部交易，也可以修改。已扣買賣手續費與證交稅，台股成本用先進先出，當沖只用當天買進的；美股代幣與加密用移動平均。</div>';
+    const dl = S.day.filter((r) => !r.del && r.t.startsWith(mon)).sort((a, b) => b.t.localeCompare(a.t)), dn = dl.reduce((a, r) => a + Core.num(r.net), 0), hd = hidden();
+    if (!l.length && !dl.length) return o + '<div class="card">這個月沒有賣出、股利或當沖損益記錄。</div></main>';
+    o += `<div class="g2">`
+      + `<div class="card" style="gap:3px"><span class="s">台股</span><span class="b ${cls(t(true))}" style="font-size:19px">${shown(t(true), 'TWD', 1)}</span></div><div class="card" style="gap:3px"><span class="s">美股代幣與加密</span><span class="b ${cls(t(false))}" style="font-size:19px">${shown(t(false), 'USDT', 1)}</span></div>`
+      + (dl.length ? `<div class="card" style="gap:3px"><span class="s">當沖損益</span><span class="b ${cls(dn)}" style="font-size:19px">${hd ? '＊＊＊＊' : shown(dn, 'TWD', 1)}</span></div>` : '') + '</div>'
+      + (l.length ? '<div>' + l.map((r) => `<button class="row item" data-a="hold" data-v="${esc(r.mk + ':' + r.sym)}"><span><span class="b">${esc(r.name ? r.name + ' ' + r.sym : r.sym)}</span><br><span class="s">${when(r.t)}　${r.kind === 'div' ? '現金股利' : '賣出 ' + f(r.qty, 8) + ' @ ' + fp(r.px)}</span></span><span class="b ${cls(r.net)}">${shown(r.net, r.mk === 'tw' ? 'TWD' : 'USDT', 1)}</span></button>`).join('') + '</div>' : '')
+      + (dl.length ? `<h2>當沖損益</h2><div>${dl.map((r) => `<div class="row item" style="cursor:default"><span><span class="b">當沖損益・${Core.num(r.net) >= 0 ? '賺' : '虧'}</span><br><span class="s">${when(r.t)}${r.note ? '　' + esc(r.note) : ''}</span></span><span class="b ${cls(Core.num(r.net))}">${hd ? '＊＊＊＊' : shown(Core.num(r.net), 'TWD', 1)}</span></div>`).join('')}</div>` : '')
+      + '<div class="s">點一筆可以看這檔的全部交易，也可以修改。已扣買賣手續費與證交稅，台股成本用先進先出，當沖只用當天買進的；美股代幣與加密用移動平均。當沖損益是直接記的結果，已含手續費與稅，自成一類，不算投入本金。</div>';
   }
   return o + '</main>';
 }
 
 // ---------- 記一筆 ----------
 function newForm(mk, md, keep = {}) {
-  const c = S.cfg, F = { mk, md, side: '', sym: '', name: '', px: '', size: '', t: localNow(), live: true, slOn: false, why: '', type: 'stock', typeSet: false, day: c.tw.day, feeX: '', merge: true, id: '', ...keep };
+  const c = S.cfg, F = { mk, md, side: '', sym: '', name: '', px: '', size: '', t: localNow(), live: true, slOn: false, why: '', type: 'stock', typeSet: false, day: c.tw.day, feeX: '', merge: true, id: '', daySign: '', ...keep };
   if (mk === 'tw') Object.assign(F, { unit: c.tw.unit, disc: c.tw.disc });
   else if (md === 'perp') Object.assign(F, { unit: c.perp.unit, lev: c.perp.lev, mode: c.perp.mode, role: c.perp.role, sl: '', tp: '' }, perpFee(mk, c.perp.role));
   else Object.assign(F, { unit: c.spot.unit, rate: c.spot.fee, feeIn: c.spot.feeIn });
@@ -910,6 +931,7 @@ const perpFee = (mk, role) => ({ rate: +(S.cfg.fee[mk + (role === 'maker' ? 'M' 
 const isPerp = (F) => F.mk !== 'tw' && F.md === 'perp';
 function derive(F) {
   const px = num(F.px), size = num(F.size), lev = num(F.lev) || 1, date = F.t.slice(0, 10), out = [], err = [];
+  if (F.side === 'day') { out.push(['當沖金額', money(size, 'TWD')]); if (!(size > 0)) err.push('填當沖損益金額'); return done({ amt: size }); }
   if (F.side === 'div') { out.push(['入帳金額', money(size, F.mk === 'tw' ? 'TWD' : 'USDT')]); if (!(size > 0)) err.push('填入帳金額'); return done({ amt: size }); }
   if (F.side === 'adj') { out.push(['庫存增減', sg(size, 8, 0)]); if (!size) err.push('填增加的數量，減少就填負數'); return done({ qty: size }); }
   let qty = Core.toQty(F.unit, size, px, lev);
@@ -944,7 +966,7 @@ function derive(F) {
   }
   if (fee < 0) err.push('手續費不能是負數');
   return done({ qty, px, fee, tax });
-  function done(v) { if (!clean(F.sym)) err.unshift('填標的代號'); if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(F.t)) err.push('填成交時間'); else if (F.t > localNow()) err.push('成交時間在未來'); return { ...v, out, err }; }
+  function done(v) { if (F.side !== 'day' && !clean(F.sym)) err.unshift('填標的代號'); if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(F.t)) err.push('填成交時間'); else if (F.t > localNow()) err.push('成交時間在未來'); return { ...v, out, err }; }
 }
 const same = (F) => S.positions.find((p) => !p.del && p.mk === F.mk && p.sym === symOf(F) && p.dir === F.side && !Core.perp(p).closed && Core.perp(p).q > 0);
 const symOf = (F) => { let s = clean(F.sym); if (isPerp(F) && s && !/(USDT|USDC)$/.test(s)) s += 'USDT'; return s; };
@@ -993,16 +1015,32 @@ function heldBox(F) {
   const dirs = [...new Set(me.map((h) => h.d > 0 ? '開多' : '開空'))];
   return `<div class="hb on"><div><b>已持有 ${esc(c)} 合約</b>　${me.map((h) => h.t).join('；')}</div>${seg('merge', [['1', '加到這個倉位'], ['', '另開新倉位']], F.merge ? '1' : '', '記到哪裡')}<div class="s">${F.merge ? `按「${dirs.join('」或「')}」會加進去，槓桿與停損沿用原倉位。${dirs.length === 1 ? `按「${dirs[0] === '開多' ? '開空' : '開多'}」會另開一個倉位。` : ''}要賣出或平倉，請到持倉按「平倉或減倉」。` : '不管開多或開空，都會記成另一個新倉位。'}</div>${more}</div>`;
 }
+function dayRecordsHtml() {
+  const hd = hidden(), list = S.day.filter((r) => !r.del).sort((a, b) => b.t.localeCompare(a.t)), dels = S.db.day.filter((r) => r.del && !r.bad), amt = (r) => hd ? '＊＊＊＊' : money(Math.abs(Core.num(r.net)), 'TWD');
+  return `<section><h2>當沖損益紀錄</h2><div>${list.map((r) => `<div class="item" style="cursor:default"><div class="row"><span><span class="b">${Core.num(r.net) >= 0 ? '賺' : '虧'} ${amt(r)}</span><br><span class="s">${when(r.t)}${r.note ? '　' + esc(r.note) : ''}</span></span><span class="row" style="gap:16px;flex:none"><button class="lnk" data-a="dayEdit" data-v="${esc(r.id)}">修改</button><button class="lnk" data-a="del" data-v="day/${esc(r.id)}">刪除</button></span></div></div>`).join('') || '<div class="s">還沒有紀錄</div>'}</div>${dels.length ? `<h2>已刪除（可復原）</h2>${dels.map((r) => `<div class="row item" style="cursor:default"><span>${Core.num(r.net) >= 0 ? '賺' : '虧'} ${amt(r)}<br><span class="s">${when(r.t)}</span></span><button class="lnk" data-a="restore" data-v="day/${esc(r.id)}">復原</button></div>`).join('')}` : ''}</section>`;
+}
 function addPage() {
   if (!S.form) startAdd();
-  const F = S.form, P = isPerp(F), div = F.side === 'div', adj = F.side === 'adj', special = div || adj, info = F.sym ? symInfo(kindF(F), symOf(F)) : null, U = UNIT_N(F);
+  const F = S.form;
+  if (F.side === 'day') {
+    if (F.live) F.t = localNow();
+    return `<header style="align-items:flex-start;flex-wrap:nowrap;gap:12px"><div style="flex:1;min-width:0">${F.id ? '<div class="s">修改紀錄</div>' : ''}<h1>當沖損益</h1><div class="s">只記結果，不用一筆一筆記買賣</div></div><button class="xb" data-a="leave" aria-label="關閉">${ic('x')}</button></header><main style="gap:14px;padding-top:10px;padding-bottom:130px">${notices()}
+<div class="pl">${pill('kindS', '當沖損益')}</div>
+<div class="col" style="gap:10px"><label>金額（NT$）<input id="f-size" data-f="size" inputmode="decimal" autocomplete="off" value="${esc(F.size)}" placeholder="只填正數，正負由下面按鈕決定"></label>
+<button class="bx" data-a="timeS"><span><span class="s">時間</span><br><b id="tV">${F.live ? '現在' : when(F.t)}</b></span></button>
+<div id="calc" aria-live="polite"></div></div>
+<details class="more" ${S.more ? 'open' : ''}><summary data-a="moreT">備註</summary><div class="col"><label>備註（可不填）<input id="f-why" data-f="why" value="${esc(F.why)}"></label></div></details>
+<div class="s">填的是扣掉手續費和稅以後的實際賺賠。台股買賣原本的「當沖」開關仍然保留；同一次當沖只能選一種記法，兩邊都記會算兩次。這筆只計入已實現損益，不影響持倉、成本或投入本金。</div>
+${dayRecordsHtml()}</main>`;
+  }
+  const P = isPerp(F), div = F.side === 'div', adj = F.side === 'adj', special = div || adj, info = F.sym ? symInfo(kindF(F), symOf(F)) : null, U = UNIT_N(F);
   if (F.live) F.t = localNow();
   const h = special ? null : own(F), sv = h ? ownPct(F, h) : 0;
   const bx = (k, l, ph, extra = '') => `<div class="bx"><label>${l}<input id="f-${k}" data-f="${k}" ${dec} value="${esc(F[k])}" placeholder="${ph}"></label>${extra}</div>`;
   const pos = P ? calc().open.filter((o) => (o.p.mk === 'us') === (F.mk === 'us')) : [];
   const one = !!F.sym && !!store.get('one'), show = one ? pos.filter((o) => oneP(o) === oneOf(kindF(F), symOf(F))) : pos;
   return `<header style="align-items:flex-start;flex-wrap:nowrap;gap:12px"><div style="flex:1;min-width:0">${F.id ? `<div class="s">修改交易</div>` : ''}<button class="sb" data-a="symS" aria-label="搜尋標的${F.sym ? '，目前是 ' + esc(symOf(F)) : ''}">${ic('find')}<b>${F.sym ? esc(symOf(F)) : '<span class="s">打代號或名稱找標的</span>'}</b><span class="s">${F.sym ? '點這裡更換' : ''}</span></button><div class="s">${F.sym ? `<span class="tag">${info?.k || KIND_T[kindF(F)]}</span>${F.name ? '　' + esc(F.name) : ''}　` : ''}<span id="lastPx">${pxLine(F)}</span></div></div><button class="xb" data-a="leave" aria-label="關閉">${ic('x')}</button></header><main style="gap:14px;padding-top:10px;padding-bottom:130px">${notices()}${heldBox(F)}
-<div class="pl">${P ? pill('modeS', F.mode === 'cross' ? '全倉' : '逐倉') + pill('levS', f(num(F.lev)) + 'x') + pill('modeS', F.role === 'maker' ? '掛單' : '吃單') : pill('kindS', special ? SIDE[F.side] : '買賣') + (F.mk === 'tw' && !special ? pill('twS', F.day ? '當沖' : '現股') + pill('twS', f(num(F.disc)) + ' 折') : '')}</div>
+<div class="pl">${P ? pill('kindS', '買賣') + pill('modeS', F.mode === 'cross' ? '全倉' : '逐倉') + pill('levS', f(num(F.lev)) + 'x') + pill('modeS', F.role === 'maker' ? '掛單' : '吃單') : pill('kindS', special ? SIDE[F.side] : '買賣') + (F.mk === 'tw' && !special ? pill('twS', F.day ? '當沖' : '現股') + pill('twS', f(num(F.disc)) + ' 折') : '')}</div>
 <div class="tk2"><div>${special ? bx('size', div ? '入帳金額' : '增加的數量（減少填負數）', '0', `<button class="un" disabled>${div ? 'NT$' : F.mk === 'tw' ? '股' : '顆'}</button>`).replace('inputmode="decimal"', adj ? 'inputmode="text"' : 'inputmode="decimal"')
     : `${bx('px', '成交價', '0', '<button id="lastB" data-a="last" hidden>最新</button>')}
 ${bx('size', sizeName(F), '0', `<button class="un" data-a="unitS" aria-label="改輸入單位">${U[F.unit] || ''}${ic('dn')}</button>`)}
@@ -1021,7 +1059,7 @@ ${pos.length ? `<section><div class="tabs"><button aria-pressed="true" data-a="t
 function paintCalc() {
   const F = S.form, box = $('#calc'); if (!box || !F) return;
   if (F.live) F.t = localNow();
-  const P = isPerp(F), one = F.side === 'div' || F.side === 'adj' || !!F.id, D = one ? [derive(F)] : (P ? ['long', 'short'] : ['buy', 'sell']).map((side) => derive({ ...F, side })), get = (d, k) => d.out.find((x) => x[0].startsWith(k))?.[1] ?? '—';
+  const P = isPerp(F), one = F.side === 'div' || F.side === 'adj' || F.side === 'day' || !!F.id, D = one ? [derive(F)] : (P ? ['long', 'short'] : ['buy', 'sell']).map((side) => derive({ ...F, side })), get = (d, k) => d.out.find((x) => x[0].startsWith(k))?.[1] ?? '—';
   let L;
   if (one) L = D[0].out;
   else if (P) { const [a, b] = D.map((d) => get(d, '碰停損')); L = [['保證金', get(D[0], '保證金')], ['名目', get(D[0], '名目')], ['數量', get(D[0], '數量')], ['碰停損約虧', a === '停損方向不對' ? b : a], ['手續費', get(D[0], '開倉手續費')]]; }
@@ -1032,8 +1070,11 @@ function paintCalc() {
   paintPx();
   let dock = $('#dock'); if (!dock) { dock = document.createElement('div'); dock.id = 'dock'; $('nav').append(dock); }
   const off = S.saving || !loaded(), grn = (k) => (S.cfg.col === 'green') === (k === 'u') ? ' g' : '';
-  dock.innerHTML = `<div class="two">${one ? `<button class="pri ${D[0].err.length ? 'off' : ''}" data-a="save" data-v="${F.side}" ${off ? 'disabled' : ''}>${S.saving ? '儲存中…' : F.id ? '儲存修改（' + SIDE[F.side] + '）' : '儲存' + SIDE[F.side]}</button>`
-    : [['u', P ? 'long' : 'buy', P ? '開多' : '買進'], ['d', P ? 'short' : 'sell', P ? '開空' : '賣出']].map(([c, v, n], i) => `<button class="${c}${grn(c)} ${D[i].err.length ? 'off' : ''}" data-a="save" data-v="${v}" ${off ? 'disabled' : ''}>${S.saving && F.side === v ? '儲存中…' : n}</button>`).join('')}</div>`;
+  dock.innerHTML = `<div class="two">${F.side === 'day'
+    ? (F.id ? `<button class="pri ${D[0].err.length ? 'off' : ''}" data-a="save" data-v="day" ${off ? 'disabled' : ''}>${S.saving ? '儲存中…' : '儲存修改（' + (F.daySign === 'loss' ? '虧' : '賺') + '）'}</button>`
+      : [['u', 'win', '賺'], ['d', 'loss', '虧']].map(([c, v, n]) => `<button class="${c}${grn(c)} ${D[0].err.length ? 'off' : ''}" data-a="save" data-v="${v}" ${off ? 'disabled' : ''}>${S.saving ? '儲存中…' : n}</button>`).join(''))
+    : (one ? `<button class="pri ${D[0].err.length ? 'off' : ''}" data-a="save" data-v="${F.side}" ${off ? 'disabled' : ''}>${S.saving ? '儲存中…' : F.id ? '儲存修改（' + SIDE[F.side] + '）' : '儲存' + SIDE[F.side]}</button>`
+      : [['u', P ? 'long' : 'buy', P ? '開多' : '買進'], ['d', P ? 'short' : 'sell', P ? '開空' : '賣出']].map(([c, v, n], i) => `<button class="${c}${grn(c)} ${D[i].err.length ? 'off' : ''}" data-a="save" data-v="${v}" ${off ? 'disabled' : ''}>${S.saving && F.side === v ? '儲存中…' : n}</button>`).join(''))}</div>`;
 }
 // ---------- 選標的 ----------
 const SYM_T = [['', '全部'], ['up', '美股等合約'], ['cp', '加密合約'], ['tw', '台股'], ['us', '股票代幣'], ['cr', '加密現貨']];
@@ -1102,15 +1143,15 @@ const addAct = {
   mode: (v) => { S.form.mode = v; render(); act.modeS(); }, role: (v) => { Object.assign(S.form, { role: v }, perpFee(S.form.mk, v)); render(); act.modeS(); },
   twS: () => { const F = S.form, i = DISC.indexOf(num(F.disc)); sheet('台股設定', `<div><div class="s" style="margin-bottom:6px">交易類型</div>${seg('day', [['', '現股'], ['1', '當沖']], F.day ? '1' : '', '交易類型')}</div><div><div class="s">手續費折數</div>${wheel('disc', [{ l: '手續費折數', o: DISC.map((x) => f(x) + ' 折'), s: i < 0 ? 55 : i }])}</div><button type="button" class="btn pri" data-a="x">確認</button>`); },
   day: (v) => { S.form.day = !!v; render(); act.twS(); },
-  kindS: () => { const F = S.form; if (F.id) return toast('修改交易時不能換類型。要換的話請刪掉這筆再重記。'); sheet('要記什麼', `<div>${[['', '買賣'], ...(F.mk === 'tw' ? [['div', '現金股利']] : []), ['adj', '數量調整（配股、分割）']].map(([v, n]) => optRow('kind', v, n, (['div', 'adj'].includes(F.side) ? F.side : '') === v)).join('')}</div>`); },
-  kind: (v) => { Object.assign(S.form, { side: v, size: '' }); dlg.close(); render(); },
+  kindS: () => { const F = S.form; if (F.id) return toast('修改紀錄時不能換類型。要換的話請刪掉這筆再重記。'); sheet('要記什麼', `<div>${[['', '買賣'], ...(F.mk === 'tw' ? [['div', '現金股利']] : []), ['day', '當沖損益'], ['adj', '數量調整（配股、分割）']].map(([v, n]) => optRow('kind', v, n, (['div', 'day', 'adj'].includes(F.side) ? F.side : '') === v)).join('')}</div>`); },
+  kind: (v) => { Object.assign(S.form, { side: v, size: '', daySign: '' }); dlg.close(); render(); },
   timeS: () => { const F = S.form, D = days30(), d = F.t.slice(0, 10), i = D.indexOf(d), nm = (x, j) => j === 29 ? '今天' : j === 28 ? '昨天' : `${+x.slice(5, 7)}/${+x.slice(8)} ${'日一二三四五六'[new Date(x + 'T00:00:00Z').getUTCDay()]}`;
     sheet('成交時間', `${wheel('t', [{ l: '日期', w: '1.6fr', o: D.map(nm), s: i < 0 ? 0 : i }, { l: '時', o: Array.from({ length: 24 }, (_, x) => pad(x)), s: +F.t.slice(11, 13) }, { l: '分', o: Array.from({ length: 60 }, (_, x) => pad(x)), s: +F.t.slice(14, 16) }])}<label class="s">超過 30 天前，從這裡選<input type="datetime-local" id="tO" data-f="t" max="${localNow()}" value="${esc(F.t)}"></label><div class="g2"><button type="button" class="btn" data-a="nowT">用現在時間</button><button type="button" class="btn pri" data-a="x">完成</button></div>`); },
   nowT: () => { S.form.live = true; S.form.t = localNow(); dlg.close(); $('#tV').textContent = '現在'; paintCalc(); },
   wheelTo: (v, b) => b.parentNode.scrollTo({ top: v * 40, behavior: 'smooth' }),
   sortS: () => { const Z = getSort(); sheet('排序', `<div>${Object.entries(SORT_N).filter(([k]) => k !== 'p' || getPper()).map(([k, n]) => optRow('sort', k, n, k === Z.k, k === Z.k ? SORT_T[k][Z.d === 'desc' ? 1 : 0] + '，再點反過來' : '')).join('')}</div><button type="button" class="btn pri" data-a="x">完成</button>`); },
   grpS: () => sheet('分組', `<div>${Object.entries(GRP_N).map(([k, n]) => optRow('grp', k, n, k === getGrp())).join('')}</div>`),
-  save: (v) => { const F = S.form; F.side = v; if (F.live) F.t = localNow(); const d = derive(F); if (d.err.length) { if (!F.id && !['div', 'adj'].includes(v)) F.side = ''; return toast('還要：' + d.err.join('、')); } return saveForm(); }
+  save: (v) => { const F = S.form; if (F.side !== 'day') F.side = v; if (F.live) F.t = localNow(); const d = derive(F); if (d.err.length) { if (!F.id && !['div', 'day', 'adj'].includes(F.side)) F.side = ''; return toast('還要：' + d.err.join('、')); } if (F.side === 'day') return daySave(v === 'win' ? d.amt : v === 'loss' ? -d.amt : (F.daySign === 'loss' ? -d.amt : d.amt)); return saveForm(); }
 };
 
 // ---------- 設定 ----------
@@ -1161,24 +1202,65 @@ async function pendSave(id, v) {
   if (bad.length > book().errors.length) throw { msg: `${p.sym} 的買進股數還不夠，請先補上買進。` };
   for (const x of add) await write('trades/' + x.id, (c) => ({ ...(c || {}), ...x }));
 }
-// ---------- USDT 紀錄 ----------
+// ---------- 本金頁（台股資金進出 / U 紀錄） ----------
 const newU = (keep = {}) => ({ id: '', side: 'buy', t: localNow(), twd: '', usdt: '', note: '', ...keep });
+const newC = (keep = {}) => ({ id: '', side: 'in', t: localNow(), twd: '', note: '', at: 0, ...keep });
+const hideTxt = (v) => hidden() ? '＊＊＊＊' : v;
 function usdtPage() {
-  const U = (S.uform ||= newU()), b = Core.usdtBook(S.usdt), pnl = b.realized.reduce((a, r) => a + r.pnl, 0);
+  const tab = S.cTab === 'u' ? 'u' : 'tw', H = hideTxt, b = Core.usdtBook(S.usdt), k = Core.capital(S.cash, S.usdt);
+  return head('本金', '<button class="lnk" style="color:#fff" data-a="tab" data-v="home">‹ 總覽</button>') + `<main>${notices()}
+${tabs('cTab', [['tw', '台股'], ['u', 'U']], tab, '本金分頁')}
+<div class="s">買 U 的台幣另外算，不扣也不加台股本金。只有真的從台股那邊把錢拿出來買 U 時，才先記一筆「拿出」。以前投入的錢，用一筆「放入」填當時的日期，備註寫「期初」。</div>
+${k.extra > 0 ? `<div class="warn">台股本金已全部拿回，另外多拿 ${H(money(k.extra, 'TWD'))}</div>` : ''}
+<div class="g2 card"><div style="grid-column:1/-1">${kv('總投入本金', H(money(k.total, 'TWD')))}</div>${kv('台股本金', H(money(k.tw, 'TWD')))}${kv('U 本金', H(money(k.u, 'TWD')))}</div>
+${tab === 'tw' ? cashSection(k) : uSection(b)}</main>`;
+}
+function cashSection(k) {
+  const C = (S.cform ||= newC()), list = [...S.cash].sort((a, b) => b.t.localeCompare(a.t) || (b.at || 0) - (a.at || 0)), dels = S.db.cash.filter((r) => r.del && !r.bad), H = hideTxt;
+  return `<section class="col" style="gap:12px"><h2>${C.id ? '修改紀錄' : '記台股資金進出'}</h2>${C.id ? '<button class="lnk" style="text-align:left" data-a="cCancel">取消修改</button>' : ''}
+${seg('cSide', [['in', '放入'], ['out', '拿出']], C.side, '資金進出')}
+<label>時間<input id="c-t" data-c="t" type="datetime-local" value="${esc(C.t)}"></label>
+<label>台幣金額（NT$）<input id="c-twd" data-c="twd" inputmode="decimal" autocomplete="off" value="${esc(C.twd)}"></label>
+<label>備註（可不填）<input id="c-note" data-c="note" value="${esc(C.note)}"></label><div id="cCalc"></div></section>
+<section><h2>全部紀錄</h2>${list.map((r) => `<div class="item" style="cursor:default"><div class="row"><span><b>${r.side === 'out' ? '拿出' : '放入'} ${H(money(r.twd, 'TWD'))}</b><br><span class="s">${when(r.t)}${r.note ? '　' + esc(r.note) : ''}</span></span><span class="row" style="gap:16px;flex:none"><button class="lnk" data-a="cEdit" data-v="${esc(r.id)}">修改</button><button class="lnk" data-a="cDel" data-v="${esc(r.id)}">刪除</button></span></div></div>`).join('') || '<div class="s">還沒有紀錄</div>'}</section>
+${dels.length ? `<section><h2>已刪除（可復原）</h2>${dels.map((r) => `<div class="row item" style="cursor:default"><span>${r.side === 'out' ? '拿出' : '放入'} ${H(money(r.twd, 'TWD'))}<br><span class="s">${when(r.t)}</span></span><button class="lnk" data-a="restore" data-v="cash/${esc(r.id)}">復原</button></div>`).join('')}</section>` : ''}
+<div class="s">台股本金＝放入合計−拿出合計；拿出可以多於放入（連獲利一起拿走），結果是負數時代表本金已全部拿回，另外多拿。平均成本、匯差、全 app 換算用的匯率都不變。</div>`;
+}
+function uSection(b) {
+  const U = (S.uform ||= newU()), pnl = b.realized.reduce((a, r) => a + r.pnl, 0), H = hideTxt;
   const real = Object.fromEntries(b.realized.map((r) => [r.id, r])), bad = Object.fromEntries(b.errors.map((e) => [e.id, e.msg]));
   const list = [...S.usdt].sort((x, y) => y.t.localeCompare(x.t)), dels = S.db.usdt.filter((r) => r.del && !r.bad);
-  return head('USDT 紀錄', '<button class="lnk" style="color:#fff" data-a="tab" data-v="home">‹ 總覽</button>') + `<main>${notices()}
-${b.errors.length ? `<div class="warn" role="alert"><b>這些紀錄對不起來，沒有列入計算：</b>${b.errors.map((e) => `<span>${esc(e.msg)}</span>`).join('')}</div>` : ''}
-<div class="g3 card">${kv('平均成本', b.rate === null ? '—' : f(b.rate, 4) + ' TWD')}${kv('持有', f(b.qty, 2) + ' U')}${kv('賣出匯差', b.realized.length ? `<span class="${cls(pnl)}">${money(pnl, 'TWD', 1)}</span>` : '—')}</div>
+  return `${b.errors.length ? `<div class="warn" role="alert"><b>這些紀錄對不起來，沒有列入計算：</b>${b.errors.map((e) => `<span>${esc(e.msg)}</span>`).join('')}</div>` : ''}
+<div class="g3 card">${kv('平均成本', b.rate === null ? '—' : f(b.rate, 4) + ' TWD')}${kv('持有', H(f(b.qty, 2) + ' U'))}${kv('賣出匯差', b.realized.length ? `<span class="${cls(pnl)}">${H(money(pnl, 'TWD', 1))}</span>` : '—')}</div>
 <section class="col" style="gap:12px"><h2>${U.id ? '修改紀錄' : '記一筆'}</h2>${U.id ? '<button class="lnk" style="text-align:left" data-a="uCancel">取消修改</button>' : ''}
 ${seg('uSide', [['buy', '用台幣買 USDT'], ['sell', '賣 USDT 換回台幣']], U.side, '方向')}
 <label>時間<input id="u-t" data-u="t" type="datetime-local" value="${esc(U.t)}"></label>
 <div class="g2"><label>${U.side === 'buy' ? '付了多少台幣' : '實際拿回多少台幣'}<input id="u-twd" data-u="twd" inputmode="decimal" autocomplete="off" value="${esc(U.twd)}"></label><label>${U.side === 'buy' ? '實際到帳 USDT' : '賣掉多少 USDT'}<input id="u-usdt" data-u="usdt" inputmode="decimal" autocomplete="off" value="${esc(U.usdt)}"></label></div>
 <div class="s">手續費已經含在實際數字裡，不用另外填。</div>
 <label>備註（可不填）<input id="u-note" data-u="note" value="${esc(U.note)}"></label><div id="uCalc"></div></section>
-<section><h2>全部紀錄</h2>${list.map((r) => `<div class="item" style="cursor:default"><div class="row"><span><b>${r.side === 'buy' ? '買進' : '賣出'} ${f(r.usdt, 2)} U</b><br><span class="s">${when(r.t)}　${money(r.twd, 'TWD')}，每 U ${f(r.twd / r.usdt, 4)}${r.note ? '　' + esc(r.note) : ''}</span></span><span class="r">${real[r.id] ? `<span class="${cls(real[r.id].pnl)}">${money(real[r.id].pnl, 'TWD', 1)}</span>` : ''}</span></div>${bad[r.id] ? `<div class="s" style="color:var(--red)">${esc(bad[r.id])}</div>` : ''}<div class="row" style="justify-content:flex-start;gap:20px"><button class="lnk" data-a="uEdit" data-v="${esc(r.id)}">修改</button><button class="lnk" data-a="uDel" data-v="${esc(r.id)}">刪除</button></div></div>`).join('') || '<div class="s">還沒有紀錄</div>'}</section>
-${dels.length ? `<section><h2>已刪除（可復原）</h2>${dels.map((r) => `<div class="row item" style="cursor:default"><span>${r.side === 'buy' ? '買進' : '賣出'} ${f(r.usdt, 2)} U<br><span class="s">${when(r.t)}</span></span><button class="lnk" data-a="restore" data-v="usdt/${esc(r.id)}">復原</button></div>`).join('')}</section>` : ''}
-<div class="s">平均成本 = 買進付的台幣 ÷ 到帳的 USDT。賣出不改平均成本，匯差 = 拿回的台幣 − 平均成本 × 賣出數量。各頁換算都用這個平均成本。</div></main>`;
+<section><h2>全部紀錄</h2>${list.map((r) => `<div class="item" style="cursor:default"><div class="row"><span><b>${r.side === 'buy' ? '買進' : '賣出'} ${H(f(r.usdt, 2) + ' U')}</b><br><span class="s">${when(r.t)}　${H(money(r.twd, 'TWD'))}，每 U ${H(f(r.twd / r.usdt, 4))}${r.note ? '　' + esc(r.note) : ''}</span></span><span class="r">${real[r.id] ? `<span class="${cls(real[r.id].pnl)}">${H(money(real[r.id].pnl, 'TWD', 1))}</span>` : ''}</span></div>${bad[r.id] ? `<div class="s" style="color:var(--red)">${esc(bad[r.id])}</div>` : ''}<div class="row" style="justify-content:flex-start;gap:20px"><button class="lnk" data-a="uEdit" data-v="${esc(r.id)}">修改</button><button class="lnk" data-a="uDel" data-v="${esc(r.id)}">刪除</button></div></div>`).join('') || '<div class="s">還沒有紀錄</div>'}</section>
+${dels.length ? `<section><h2>已刪除（可復原）</h2>${dels.map((r) => `<div class="row item" style="cursor:default"><span>${r.side === 'buy' ? '買進' : '賣出'} ${H(f(r.usdt, 2) + ' U')}<br><span class="s">${when(r.t)}</span></span><button class="lnk" data-a="restore" data-v="usdt/${esc(r.id)}">復原</button></div>`).join('')}</section>` : ''}
+<div class="s">平均成本 = 買進付的台幣 ÷ 到帳的 USDT。賣出不改平均成本，匯差 = 拿回的台幣 − 平均成本 × 賣出數量。各頁換算都用這個平均成本。對不起來的賣出不列入 U 本金。</div>`;
+}
+function cCheck(C) {
+  const twd = num(C.twd), err = [];
+  if (!(twd > 0)) err.push('填台幣金額');
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(C.t)) err.push('填時間'); else if (C.t > localNow()) err.push('時間在未來');
+  return { rec: { id: C.id || uid(), side: C.side, t: C.t, twd, note: C.note.trim(), at: C.at || Date.now() }, err };
+}
+function paintC() {
+  const box = $('#cCalc'); if (!box || !S.cform) return;
+  const C = S.cform, c = cCheck(C), H = hideTxt;
+  const after = c.err.length ? Core.capital(S.cash, S.usdt) : Core.capital([...S.cash.filter((x) => x.id !== c.rec.id), { ...c.rec, del: false }], S.usdt);
+  box.innerHTML = `<div class="card" style="gap:7px" aria-live="polite"><b>自動換算</b><div class="row" style="font-size:14px"><span>存了以後台股本金</span><b>${H(money(after.tw, 'TWD'))}</b></div><div class="row" style="font-size:14px"><span>存了以後總投入本金</span><b>${H(money(after.total, 'TWD'))}</b></div></div>
+<button class="btn pri" style="width:100%;margin-top:12px" data-a="cSave" ${c.err.length || S.saving || !loaded() ? 'disabled' : ''}>${S.saving ? '儲存中…' : C.id ? '儲存修改' : '儲存'}</button>${c.err.length ? `<div class="s" style="margin-top:6px">還要：${esc(c.err.join('、'))}</div>` : ''}`;
+}
+async function cSave() {
+  const c = cCheck(S.cform); if (c.err.length || S.saving) return;
+  S.saving = true; paintC();
+  try { await write('cash/' + c.rec.id, (cur) => ({ ...(cur || {}), ...c.rec, del: false })); S.cform = newC({ side: S.cform.side }); toast('已存到試算表'); render(); }
+  catch (e) { toast('沒有儲存：' + why(e)); }
+  S.saving = false; paintC();
 }
 function uCheck(U) {
   const twd = num(U.twd), usdt = num(U.usdt), err = [];
@@ -1192,7 +1274,7 @@ function uCheck(U) {
 function paintU() {
   const box = $('#uCalc'); if (!box) return;
   const U = S.uform, c = uCheck(U), b = Core.usdtBook(S.usdt.filter((x) => x.id !== U.id)), after = c.err.length ? null : Core.usdtBook([...S.usdt.filter((x) => x.id !== c.rec.id), c.rec]);
-  box.innerHTML = `<div class="card" style="gap:7px" aria-live="polite"><b>自動換算</b><div class="row" style="font-size:14px"><span>這筆每 1 USDT</span><b>${c.rate ? f(c.rate, 4) + ' TWD' : '—'}</b></div>${U.side === 'sell' && b.rate !== null && c.rate ? `<div class="row" style="font-size:14px"><span>這筆匯差</span><b class="${cls(c.rec.twd - b.rate * c.rec.usdt)}">${money(c.rec.twd - b.rate * c.rec.usdt, 'TWD', 1)}</b></div>` : ''}<div class="row" style="font-size:14px"><span>存了以後平均成本</span><b>${after && after.rate !== null ? f(after.rate, 4) + ' TWD' : '—'}</b></div></div>
+  box.innerHTML = `<div class="card" style="gap:7px" aria-live="polite"><b>自動換算</b><div class="row" style="font-size:14px"><span>這筆每 1 USDT</span><b>${c.rate ? hideTxt(f(c.rate, 4) + ' TWD') : '—'}</b></div>${U.side === 'sell' && b.rate !== null && c.rate ? `<div class="row" style="font-size:14px"><span>這筆匯差</span><b class="${cls(c.rec.twd - b.rate * c.rec.usdt)}">${hideTxt(money(c.rec.twd - b.rate * c.rec.usdt, 'TWD', 1))}</b></div>` : ''}<div class="row" style="font-size:14px"><span>存了以後平均成本</span><b>${after && after.rate !== null ? hideTxt(f(after.rate, 4) + ' TWD') : '—'}</b></div></div>
 <button class="btn pri" style="width:100%;margin-top:12px" data-a="uSave" ${c.err.length || S.saving || !loaded() ? 'disabled' : ''}>${S.saving ? '儲存中…' : U.id ? '儲存修改' : '儲存'}</button>${c.err.length ? `<div class="s" style="margin-top:6px">還要：${esc(c.err.join('、'))}</div>` : ''}`;
 }
 async function uSave() {
@@ -1215,7 +1297,7 @@ function render() {
   $('nav').className = S.tab === 'add' ? 'dock' : ''; if (S.tab !== 'add') $('#dock')?.remove();
   $('#nav').innerHTML = S.tab === 'add' ? '' : [['home', '總覽'], ['pos', '持倉'], ['add', '記一筆'], ['stat', '統計'], ['closed', '已平倉']].map(([v, n]) => v === 'add' ? `<button data-a="tab" data-v="add" class="add" aria-label="記一筆"><span>${ic('add')}</span></button>` : `<button data-a="tab" data-v="${v}" ${S.tab === v || (v === 'home' && (['ledger', 'usdt', 'set'].includes(S.tab) || S.tab === 'grp')) ? 'aria-current="page"' : ''}>${ic(v)}${n}</button>`).join('');
   if (S.tab === 'add') paintCalc();
-  if (S.tab === 'usdt') paintU();
+  if (S.tab === 'usdt') { paintC(); paintU(); }
   // 只左右捲分頁列，不能用 scrollIntoView：它會連整頁一起捲回分頁列的位置
   const on = $('.tabs [aria-pressed=true]'), bar = on?.closest('.tabs'); if (bar) bar.scrollLeft += on.getBoundingClientRect().left - bar.getBoundingClientRect().left - (bar.clientWidth - on.offsetWidth) / 2; guard();
 }
@@ -1226,7 +1308,7 @@ function keepAt(fn) {
   if (Math.abs(scrollY - y) > 1) scrollTo(0, y);
 }
 // 資料更新時，正在輸入的頁面不重畫，免得游標跳掉
-const refresh = () => { if (S.tab === 'add') { if ($('#calc')) paintCalc(); else render(); const w = $('main > .warn'); if (w && loaded() && !S.bad) w.remove(); } else if (S.tab === 'usdt' && document.activeElement?.matches('input')) paintU(); else if (S.tab === 'set' && document.activeElement?.matches('input,select')) return; else keepAt(render); };
+const refresh = () => { if (S.tab === 'add') { if ($('#calc')) paintCalc(); else render(); const w = $('main > .warn'); if (w && loaded() && !S.bad) w.remove(); } else if (S.tab === 'usdt' && document.activeElement?.matches('input')) { paintC(); paintU(); } else if (S.tab === 'set' && document.activeElement?.matches('input,select')) return; else keepAt(render); };
 
 // ---------- 對話框 ----------
 const dlg = $('#dlg');
@@ -1309,7 +1391,7 @@ function holdDlg(key) {
 // ---------- 儲存 ----------
 let toastT;
 function toast(msg, undo) { const t = $('#toast'); t.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button>復原</button>' : ''}`; t.hidden = false; if (undo) $('button', t).onclick = () => { t.hidden = true; undo(); }; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, undo ? 8000 : 4000); }
-const COL = ['trades', 'positions', 'usdt', 'prices', 'config'];
+const COL = ['trades', 'positions', 'usdt', 'prices', 'config', 'cash', 'day'];
 const why = (e) => e?.msg || (e?.name === 'AbortError' ? '等太久沒有回應，請檢查網路後再試。' : e?.message === '密鑰不對' ? '連線密鑰不對。請到「設定」中斷連線，再重新掃 QR 碼。' : /fetch|network|load failed/i.test(e?.message || '') || !e?.message ? '連不上試算表，請檢查網路後再試。' : e.message);
 async function timed(fn, ms = 45000) { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); try { return await fn(c.signal); } finally { clearTimeout(t); } }
 // 用 text/plain 送，瀏覽器就不必先送預檢請求（Apps Script 不支援預檢）
@@ -1328,6 +1410,8 @@ function adopt() {
   S.trades = good(S.db.trades).filter((t) => !t.pending);
   S.pend = good(S.db.trades).filter((t) => t.pending && !t.del);
   S.usdt = good(S.db.usdt || []);
+  S.cash = good(S.db.cash || []);
+  S.day = good(S.db.day || []);
   S.positions = good(S.db.positions).filter((p) => Array.isArray(p.fills));
   S.prices = Object.fromEntries(good(S.db.prices).map((p) => [p.id, p]));
   const st = good(S.db.config).find((x) => x.id === 'settings');
@@ -1397,18 +1481,27 @@ async function commit(fn, undo, msg = '') {
   try { await fn(); const F = S.form; S.saving = false; remember(kindF(F), symOf(F)); S.form = null; S.tab = 'pos'; render(); scrollTo(0, 0); toast('已存到試算表' + msg, undo); if (needed().some((k) => !S.auto[k] && !S.autoErr[k])) live(true); }
   catch (e) { S.saving = false; paintCalc(); toast('沒有儲存：' + why(e)); }
 }
+// 當沖損益：存好就留在當沖表單，清空金額和備註，提示寫出賺賠多少並附復原
+async function daySave(net) {
+  const F = S.form; if (S.saving || !loaded()) return;
+  const rec = { id: F.id || uid(), net, t: F.t, note: F.why.trim(), at: F.at || Date.now(), del: false };
+  S.saving = true; paintCalc();
+  try {
+    await write('day/' + rec.id, (c) => ({ ...(c || {}), ...rec }));
+    S.saving = false;
+    const mk = F.mk, md = F.md;
+    S.form = newForm(mk, md, { side: 'day' });
+    render();
+    toast(`已存到試算表：當沖${net >= 0 ? '賺' : '虧'} ${money(Math.abs(net), 'TWD')}`, F.id ? null : () => act.del('day/' + rec.id));
+  } catch (e) { S.saving = false; paintCalc(); toast('沒有儲存：' + why(e)); }
+}
 let cfgT;
 const saveCfg = () => { cfgDirty = true; clearTimeout(cfgT); cfgT = setTimeout(async () => { try { await write('config/settings', () => S.cfg); toast('設定已儲存'); } catch (e) { toast('設定沒有儲存：' + why(e)); } cfgDirty = false; }, 600); };
 async function csv() {
-  const ms = S.hist.months.map((x) => x.m);
-  for (const [i, m] of ms.entries()) { toast(`正在讀取合約歷史 ${i + 1} / ${ms.length}，請不要關掉 app`); if (!await needMonth(m)) return toast(`沒有匯出：${m} 的合約歷史沒有讀到，請再試一次`); }
+  const months = S.hist.months.map((x) => x.m);
+  for (const [i, m] of months.entries()) { toast(`正在讀取合約歷史 ${i + 1} / ${months.length}，請不要關掉 app`); if (!await needMonth(m)) return toast(`沒有匯出：${m} 的合約歷史沒有讀到，請再試一次`); }
   const q = (x) => { let s = String(x ?? ''); if (/^[=+@\t]/.test(s) || /^-[^\d.]/.test(s)) s = "'" + s; return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-  const L = [['類別', '市場', '標的', '名稱', '動作', '時間', '價格', '數量', '手續費', '證交稅', '股利金額', '槓桿', '模式', '原停損', '資金費', '股息調整', '平倉原因', '備註或進場理由', '檢討', '手續費扣法', '倉位編號', '已刪除', '待處理', '平台', '總額紀錄的價差損益']];
-  S.db.trades.filter((t) => !t.bad).forEach((t) => L.push(['現貨', MK[t.mk], t.sym, t.name, SIDE[t.side] + (t.day ? '當沖' : ''), t.t, t.px, t.qty, t.fee, t.tax, t.amt, '', '', '', '', '', '', t.why, '', t.feeIn, t.id, t.del ? '是' : '', t.pending ? '是' : '']));
-  const past = ms.flatMap((m) => S.hist.data[m].list);
-  past.filter((p) => p.sum).forEach((p) => L.push(['合約', '加密', p.sym + ' ' + p.acct, '', '每月總額', p.t, '', '', p.fee, '', '', '', '', '', p.funding, p.divAdj, '', p.why, '', '', p.id, p.del ? '是' : '', '', p.src, p.gross]));
-  [...S.positions, ...past.filter((p) => !p.sum)].forEach((p) => p.fills.forEach((x, i) => L.push(['合約', p.mk === 'us' ? '美股' : '加密', p.sym, '', (p.dir === 'long' ? '多' : '空') + (x.type === 'open' ? '開' : '平'), x.t, x.px, x.qty, x.fee, '', '', p.noLev ? '' : p.lev, p.noLev ? '' : p.mode === 'cross' ? '全倉' : '逐倉', p.sl, i ? '' : p.funding, i ? '' : p.divAdj, i ? '' : p.reason, i ? '' : p.why, i ? '' : p.review, '', p.id, p.del ? '是' : '', '', p.src])));
-  S.usdt.forEach((r) => L.push(['USDT', '', 'USDT', '', r.side === 'buy' ? '用台幣買' : '賣回台幣', r.t, r.twd / r.usdt, r.usdt, '', '', r.twd, '', '', '', '', '', '', r.note, '', '', r.id, '']));
+  const L = Core.csvRows({ db: S.db, months, hist: S.hist.data, positions: S.positions, mk: MK, side: SIDE });
   try {
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + L.map((r) => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' }));
     a.download = localNow().slice(0, 10) + '_庫存app備份.csv'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); toast('已匯出，檔案在手機的「下載」');
@@ -1566,6 +1659,7 @@ function listSec() {
 }
 
 // ---------- 事件 ----------
+const goTab = (v) => { if (dlg.open) dlg.close(); if (v !== 'add') S.form = null; else if (S.tab !== 'add') { S.back = S.tab; startAdd(); } S.tab = v; S.pm = ''; render(); scrollTo(0, 0); if (v === 'add' && !S.form.sym) act.symS(); };
 const act = {
   ...addAct,
   hide: () => { store.set('hide', hidden() ? '' : '1'); render(); },
@@ -1575,7 +1669,13 @@ const act = {
   stG: (v) => { store.set('stG', v); render(); }, pieIn: pieDlg, stV: (v) => { store.set('stV', v); render(); }, hmK: (v) => { S.hmK = v; render(); }, trK: (v) => { store.set('trK', v); render(); }, trR: (v) => { store.set('trR', v); render(); }, tyRetry: () => { S.ty = {}; render(); }, divRetry: () => { S.div = {}; render(); },
   exp: (v, b) => { if (S.exp.has(v)) S.exp.delete(v); else S.exp.add(v); b.closest('.cd')?.classList.toggle('open', S.exp.has(v)); b.setAttribute('aria-expanded', S.exp.has(v)); },
   dayL: () => { store.set('per', 'd'); act.tab('ledger'); },
-  tab: (v) => { if (dlg.open) dlg.close(); if (v !== 'add') S.form = null; else if (S.tab !== 'add') { S.back = S.tab; startAdd(); } S.tab = v; S.pm = ''; render(); scrollTo(0, 0); if (v === 'add' && !S.form.sym) act.symS(); },
+  tab: (v) => { if (v === 'usdt' && S.tab !== 'usdt') S.cTab = 'u'; goTab(v); },
+  capTab: (v) => { S.cTab = v === 'u' ? 'u' : 'tw'; goTab('usdt'); },
+  homeOpen: () => { S.homeOpen = !S.homeOpen; render(); },
+  cTab: (v) => { S.cTab = v === 'u' ? 'u' : 'tw'; render(); }, cSide: (v) => { S.cform.side = v; render(); }, cSave, cCancel: () => { S.cform = null; render(); },
+  cEdit: (id) => { const r = S.cash.find((x) => x.id === id); S.cform = newC({ id, at: r.at, side: r.side, t: r.t, twd: String(r.twd), note: r.note || '' }); render(); scrollTo(0, 0); },
+  cDel: async (id) => { try { await write('cash/' + id, (d) => d && { ...d, del: true }); if (S.cform?.id === id) S.cform = null; render(); toast('已刪除', () => act.restore('cash/' + id)); } catch (e) { toast('沒有刪除：' + why(e)); } },
+  dayEdit: (id) => { const r = S.day.find((x) => x.id === id); if (!r) return; S.back = 'add'; S.form = newForm('tw', 'spot', { side: 'day', daySign: Core.num(r.net) >= 0 ? 'win' : 'loss', live: false, id, at: r.at, t: r.t, size: String(Math.abs(Core.num(r.net))), why: r.note || '' }); S.tab = 'add'; render(); scrollTo(0, 0); },
   cur: (v) => { S.cfg.cur = v; if (['add', 'usdt', 'set'].includes(S.tab)) paintTop(); else keepAt(render); saveCfg(); }, filter: (v) => { S.filter = v; render(); }, onlyS, only: (v) => { S.only = v; S.filter = 'all'; if (dlg.open) dlg.close(); render(); scrollTo(0, 0); }, one: () => { store.set('one', store.get('one') ? '' : '1'); render(); },
   grp: (v) => { store.set('grp', v); dlg.close(); render(); }, per: (v) => { S.shown = 100; if (v === 'c') return rangeDlg('per'); store.set('per', v); render(); }, pper: (v) => { if (v === 'c') return rangeDlg('pper'); store.set('pper', v); render(); }, rq: rangeQuick, grpIn: (v) => openGrp(v), grpTo: (v) => { S.gv = v; render(); }, gs: (k) => { const z = getGs(); store.set('gsort', k + ':' + (z.k === k && z.d === 'desc' ? 'asc' : 'desc')); render(); }, back: goBack, dist: (k) => openGrp('mk|' + KIND_N[k === 'pp' ? 'cp' : k]), symIn: symDlg, hpRetry: () => { S.hpErr = {}; Object.values(S.hp).forEach((o) => Object.keys(o).forEach((k) => { if (o[k] === null) delete o[k]; })); render(); }, lgrp: (v) => { store.set('lgrp', v); render(); }, sec: secDlg,
   sort: (k) => { const z = getSort(); store.set('sort', k + ':' + (z.k === k ? (z.d === 'desc' ? 'asc' : 'desc') : Core.SORTS[k])); render(); act.sortS(); }, ctab: (v) => { S.ctab = v; render(); },
@@ -1636,6 +1736,7 @@ document.addEventListener('input', (e) => {
   else if (t.id === 'onlyQ') { const q = t.value.trim().toUpperCase(); $$('#onlyL .op').forEach((b) => { b.hidden = !!q && !b.innerText.toUpperCase().includes(q); }); }
   else if (t.dataset.r) rangeIn(t);
   else if (t.dataset.u) { S.uform[t.dataset.u] = t.value; paintU(); }
+  else if (t.dataset.c) { S.cform[t.dataset.c] = t.value; paintC(); }
   else if (t.closest('form[data-submit=close]')) { if (t.name === 'qty') t.form.dataset.by = 'qty'; if (t.name === 'amt') t.form.dataset.by = t.value.trim() ? 'amt' : 'qty'; if (t.name === 'qty') syncClose(); estClose(); }
 });
 document.addEventListener('change', (e) => {
@@ -1703,7 +1804,7 @@ function setLink(u, k) {
   if (u !== store.get('url')) { try { localStorage.removeItem('cache'); } catch { /* 沒有也沒關係 */ } resetData(); }
   store.set('url', u); store.set('key', k);
 }
-function resetData() { S.db = { trades: [], positions: [], usdt: [], prices: [], config: [] }; S.hist = newHist(); S.pm = ''; idb.clear(); S.uform = null; S.auto = {}; S.autoErr = {}; S.hol = []; S.twAt = 0; S.twErr = ''; S.rt = {}; S.rtErr = {}; S.rtMsg = ''; S.rtSkip = {}; S.quotedTw = false; S.cacheAt = 0; S.loadErr = ''; COL.forEach((c) => { S.ok[c] = 0; }); S.cfg = structuredClone(DEF); adopt(); }
+function resetData() { S.db = { trades: [], positions: [], usdt: [], prices: [], config: [], cash: [], day: [] }; S.hist = newHist(); S.pm = ''; idb.clear(); S.uform = null; S.auto = {}; S.autoErr = {}; S.hol = []; S.twAt = 0; S.twErr = ''; S.rt = {}; S.rtErr = {}; S.rtMsg = ''; S.rtSkip = {}; S.quotedTw = false; S.cacheAt = 0; S.loadErr = ''; COL.forEach((c) => { S.ok[c] = 0; }); S.cfg = structuredClone(DEF); adopt(); }
 async function link(u, k, say, btn) {
   if (!goodUrl(u)) return say('網址不對：要以 https://script.google.com/macros/s/ 開頭，以 /exec 結尾。');
   if (!k) return say('請輸入密鑰。');

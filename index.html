@@ -143,6 +143,9 @@ dialog.full{height:92dvh;max-height:92dvh;overflow:hidden;padding-bottom:0}dialo
 @media(prefers-reduced-motion:no-preference){main.sl{animation:sl .2s ease-out}main.sr{animation:sr .2s ease-out}@keyframes sl{from{transform:translateX(36px);opacity:.4}}@keyframes sr{from{transform:translateX(-36px);opacity:.4}}}
 /* v15：顯示幣別，固定在每一頁最上面 */
 #top{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:env(safe-area-inset-top) 20px 0}#top>div{display:flex;justify-content:space-between;align-items:center;gap:12px;height:51px}#top .seg{width:132px;flex:none;padding:2px}#top .seg button{min-height:40px}#top:not([hidden])+#page header{padding-top:12px}
+/* v19：本金卡、全部部位收合列 */
+.cp{background:var(--card2);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:3px;min-width:0}.cp b{font-size:16px;overflow-wrap:anywhere}.cp .s{line-height:1.35}
+.fold>button{width:100%;border:0;background:none;padding:0;text-align:left;color:inherit;font:inherit}.foldBody{padding-top:12px}.foldBody .cd{padding-left:0;padding-right:0}.foldBody .cd:last-child{margin-bottom:0}
 @media(max-width:350px){.pie{grid-template-columns:1fr;justify-items:center}.leg{width:100%}}
 @media(prefers-reduced-motion:reduce){.mo,.ct,.cd{transition:none}}
 </style>

@@ -352,6 +352,25 @@ const Core = (() => {
     return { qty: q, cost, rate: q > EPS ? cost / q : last, soldOut: !(q > EPS) && last !== null, buys, realized, errors };
   }
 
+  // 本金：台股投入的錢（放入−拿出）和買 U 花的台幣（買 U 付的−賣 U 拿回的）分開算
+  // cash 一筆 = { side:'in'|'out', twd, del }；usdt 一筆 = { side:'buy'|'sell', twd, usdt, del }
+  // usdtBook 判定對不起來的賣出不在 realized 裡，不會列入 U 本金
+  function capital(cash, usdt) {
+    const list = (cash || []).filter((r) => !r.del);
+    const twIn = list.filter((r) => r.side === 'in').reduce((a, r) => a + num(r.twd), 0);
+    const twOut = list.filter((r) => r.side === 'out').reduce((a, r) => a + num(r.twd), 0);
+    const tw = twIn - twOut;
+    const b = usdtBook(usdt || []), uIn = (usdt || []).filter((r) => !r.del && r.side === 'buy').reduce((a, r) => a + num(r.twd), 0);
+    const uOut = b.realized.reduce((a, r) => a + num(r.twd), 0), u = uIn - uOut;
+    return { twIn, twOut, tw, uIn, uOut, u, total: tw + u, extra: tw < 0 ? -tw : 0,
+      qty: b.qty, rate: b.rate, fxPnl: b.realized.reduce((a, r) => a + r.pnl, 0), errors: b.errors };
+  }
+  // 當沖損益：只記結果，net 正數是賺、負數是虧，單位台幣。from/to 含，都是 YYYY-MM-DD
+  function dayTrades(records, from, to) {
+    const list = (records || []).filter((r) => !r.del && r.t.slice(0, 10) >= from && r.t.slice(0, 10) <= to);
+    return { list, n: list.length, net: list.reduce((a, r) => a + num(r.net), 0) };
+  }
+
   // 倉位大小換算成數量
   function toQty(unit, size, px, lev) {
     if (unit === 'lot') return size * 1000;
@@ -408,6 +427,21 @@ const Core = (() => {
   }
   // 民國日期 1151224 → 2026-12-24
   const roc = (s) => { const m = String(s || '').match(/^(\d{2,3})\/?(\d\d)\/?(\d\d)$/); return m ? `${+m[1] + 1911}-${m[2]}-${m[3]}` : ''; };
-  return { num, fundingFrom, usdtBook, twFee, twTax, twTaxRate, twUnreal, guessType, spot, perp, closes, aggParts, mark, agg, addAgg, rates, stats, SORTS, sortBy, secKey, sectorOf, periodStart, snapRoll, uDelta, asOfSpot, asOfPerp, range, rangeKeys, yields, trend, treemap, perpList, spotList, symAll, symFind, daysHeld, toQty, zone, isoAdd, tradingDay, prevTrading, lastClose, twFresh, rtOpen, rtRead, rtState, roc, TW_HOL };
+
+  // 匯出 CSV 的列：o = { db, months（月份字串陣列）, hist（每月明細）, positions, mk, side }
+  // 與 app.js 的匯出共用，測試可以直接核對每一種紀錄（含本金、當沖損益）
+  function csvRows(o) {
+    const L = [['類別', '市場', '標的', '名稱', '動作', '時間', '價格', '數量', '手續費', '證交稅', '股利金額', '槓桿', '模式', '原停損', '資金費', '股息調整', '平倉原因', '備註或進場理由', '檢討', '手續費扣法', '倉位編號', '已刪除', '待處理', '平台', '總額紀錄的價差損益']];
+    const db = o.db || {}, mk = o.mk || {}, side = o.side || {}, months = o.months || [], hist = o.hist || {};
+    (db.trades || []).filter((t) => !t.bad).forEach((t) => L.push(['現貨', mk[t.mk], t.sym, t.name, side[t.side] + (t.day ? '當沖' : ''), t.t, t.px, t.qty, t.fee, t.tax, t.amt, '', '', '', '', '', '', t.why, '', t.feeIn, t.id, t.del ? '是' : '', t.pending ? '是' : '']));
+    const past = months.flatMap((m) => (hist[m]?.list || []));
+    past.filter((p) => p.sum).forEach((p) => L.push(['合約', '加密', p.sym + ' ' + p.acct, '', '每月總額', p.t, '', '', p.fee, '', '', '', '', '', p.funding, p.divAdj, '', p.why, '', '', p.id, p.del ? '是' : '', '', p.src, p.gross]));
+    [...(o.positions || []), ...past.filter((p) => !p.sum)].forEach((p) => (p.fills || []).forEach((x, i) => L.push(['合約', p.mk === 'us' ? '美股' : '加密', p.sym, '', (p.dir === 'long' ? '多' : '空') + (x.type === 'open' ? '開' : '平'), x.t, x.px, x.qty, x.fee, '', '', p.noLev ? '' : p.lev, p.noLev ? '' : p.mode === 'cross' ? '全倉' : '逐倉', p.sl, i ? '' : p.funding, i ? '' : p.divAdj, i ? '' : p.reason, i ? '' : p.why, i ? '' : p.review, '', p.id, p.del ? '是' : '', '', p.src])));
+    (db.usdt || []).forEach((r) => L.push(['USDT', '', 'USDT', '', r.side === 'buy' ? '用台幣買' : '賣回台幣', r.t, r.twd / r.usdt, r.usdt, '', '', r.twd, '', '', '', '', '', '', r.note, '', '', r.id, r.del ? '是' : '']));
+    (db.cash || []).filter((r) => !r.bad).forEach((r) => L.push(['本金', '', '台幣', '', r.side === 'out' ? '拿出' : '放入', r.t, '', '', '', '', r.twd, '', '', '', '', '', '', r.note, '', '', r.id, r.del ? '是' : '', '', '', '']));
+    (db.day || []).filter((r) => !r.bad).forEach((r) => L.push(['當沖損益', '', '台幣', '', r.net >= 0 ? '當沖賺' : '當沖虧', r.t, '', '', '', '', r.net, '', '', '', '', '', '', r.note, '', '', r.id, r.del ? '是' : '', '', '', '']));
+    return L;
+  }
+  return { num, fundingFrom, usdtBook, capital, dayTrades, csvRows, twFee, twTax, twTaxRate, twUnreal, guessType, spot, perp, closes, aggParts, mark, agg, addAgg, rates, stats, SORTS, sortBy, secKey, sectorOf, periodStart, snapRoll, uDelta, asOfSpot, asOfPerp, range, rangeKeys, yields, trend, treemap, perpList, spotList, symAll, symFind, daysHeld, toQty, zone, isoAdd, tradingDay, prevTrading, lastClose, twFresh, rtOpen, rtRead, rtState, roc, TW_HOL };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
