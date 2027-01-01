@@ -362,13 +362,50 @@ const Core = (() => {
     const tw = twIn - twOut;
     const b = usdtBook(usdt || []), uIn = (usdt || []).filter((r) => !r.del && r.side === 'buy').reduce((a, r) => a + num(r.twd), 0);
     const uOut = b.realized.reduce((a, r) => a + num(r.twd), 0), u = uIn - uOut;
-    return { twIn, twOut, tw, uIn, uOut, u, total: tw + u, extra: tw < 0 ? -tw : 0,
+    return { twIn, twOut, tw, twHas: list.length > 0, uIn, uOut, u, total: tw + u, extra: tw < 0 ? -tw : 0,
       qty: b.qty, rate: b.rate, fxPnl: b.realized.reduce((a, r) => a + r.pnl, 0), errors: b.errors };
   }
   // 當沖損益：只記結果，net 正數是賺、負數是虧，單位台幣。from/to 含，都是 YYYY-MM-DD
   function dayTrades(records, from, to) {
     const list = (records || []).filter((r) => !r.del && r.t.slice(0, 10) >= from && r.t.slice(0, 10) <= to);
     return { list, n: list.length, net: list.reduce((a, r) => a + num(r.net), 0) };
+  }
+  // 台股總賺賠（v20）：起點 + 起點之後的進出；沒有起點回傳 null，不當成 0
+  // anchor = { t:'YYYY-MM-DDTHH:mm', bank, pend, del }；只算 t 嚴格晚於起點的紀錄（同一分鐘算已在餘額裡）
+  // trades 一筆 = { mk, side:'buy'|'sell'|'div'|'adj', qty, px, fee, tax, amt, t, del, pending }
+  // cash 一筆 = { side:'in'|'out', twd, t, del, pending }；day 一筆 = { mk, net, t, del, pending }
+  function twCash(anchor, trades, cash, day) {
+    if (!anchor || !anchor.t || anchor.del) return null;
+    const after = (r) => r && !r.del && !r.pending && r.t && r.t > anchor.t;
+    let v = num(anchor.bank) + num(anchor.pend);
+    (trades || []).forEach((r) => {
+      if (r.mk !== 'tw' || !after(r)) return;
+      if (r.side === 'buy') v -= num(r.qty) * num(r.px) + num(r.fee);
+      else if (r.side === 'sell') v += num(r.qty) * num(r.px) - num(r.fee) - num(r.tax);
+      else if (r.side === 'div') v += num(r.amt);
+    });
+    (cash || []).forEach((r) => { if (!after(r)) return;
+      if (r.side === 'in') v += num(r.twd); else if (r.side === 'out') v -= num(r.twd);
+    });
+    (day || []).forEach((r) => { if (after(r) && (!r.mk || r.mk === 'tw')) v += num(r.net); });
+    return v;
+  }
+  // 台股股票淨值：rows 是 calc() 的台股 rows 轉成 { name, sym, value, gap }，value = cost + u
+  // ready = 第一輪報價是否抓完；還沒抓完先回傳 pending，不急著報「缺報價」
+  function twStock(rows, ready) {
+    const list = rows || [], pending = !ready && list.some((r) => r.value === null && !r.gap);
+    if (pending) return { value: null, missing: [], pending: true };
+    const bad = list.filter((r) => r.value === null);
+    if (bad.length) return { value: null, missing: bad.map((r) => r.name ? r.name + ' ' + r.sym : r.sym), pending: false };
+    return { value: list.reduce((a, r) => a + r.value, 0), missing: [], pending: false };
+  }
+  // 台股總賺賠：principal 是台股本金（還沒記過任何進出時傳 null）；本金 0 或負數時不顯示報酬率
+  function twPnl(anchor, trades, cash, day, stockRows, principal, ready) {
+    const st = twStock(stockRows, ready), c = twCash(anchor, trades, cash, day);
+    const reason = principal === null ? 'noPrincipal' : !anchor || !anchor.t || anchor.del ? 'noAnchor' : st.pending ? 'pending' : st.missing.length ? 'missingPrice' : 'ok';
+    const pnl = reason === 'ok' ? st.value + c - principal : null;
+    return { reason, cash: c, stock: st.value, missing: st.missing, principal, pnl,
+      rate: reason === 'ok' && principal > 0 ? pnl / principal : null, negativeCash: c !== null && c < 0 };
   }
 
   // 倉位大小換算成數量
@@ -442,6 +479,6 @@ const Core = (() => {
     (db.day || []).filter((r) => !r.bad).forEach((r) => L.push(['當沖損益', '', '台幣', '', r.net >= 0 ? '當沖賺' : '當沖虧', r.t, '', '', '', '', r.net, '', '', '', '', '', '', r.note, '', '', r.id, r.del ? '是' : '', '', '', '']));
     return L;
   }
-  return { num, fundingFrom, usdtBook, capital, dayTrades, csvRows, twFee, twTax, twTaxRate, twUnreal, guessType, spot, perp, closes, aggParts, mark, agg, addAgg, rates, stats, SORTS, sortBy, secKey, sectorOf, periodStart, snapRoll, uDelta, asOfSpot, asOfPerp, range, rangeKeys, yields, trend, treemap, perpList, spotList, symAll, symFind, daysHeld, toQty, zone, isoAdd, tradingDay, prevTrading, lastClose, twFresh, rtOpen, rtRead, rtState, roc, TW_HOL };
+  return { num, fundingFrom, usdtBook, capital, dayTrades, twCash, twStock, twPnl, csvRows, twFee, twTax, twTaxRate, twUnreal, guessType, spot, perp, closes, aggParts, mark, agg, addAgg, rates, stats, SORTS, sortBy, secKey, sectorOf, periodStart, snapRoll, uDelta, asOfSpot, asOfPerp, range, rangeKeys, yields, trend, treemap, perpList, spotList, symAll, symFind, daysHeld, toQty, zone, isoAdd, tradingDay, prevTrading, lastClose, twFresh, rtOpen, rtRead, rtState, roc, TW_HOL };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

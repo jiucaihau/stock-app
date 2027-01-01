@@ -13,7 +13,7 @@ const DEF = {
 const newHist = () => ({ months: [], data: {}, busy: {}, err: {} });
 const S = { exp: new Set(), mp: {}, div: {}, tab: 'home', db: { trades: [], positions: [], usdt: [], prices: [], config: [], cash: [], day: [] }, usdt: [], cash: [], day: [], trades: [], pend: [], positions: [], prices: {}, cfg: structuredClone(DEF), bad: 0,
   ok: { trades: 0, positions: 0, usdt: 0, prices: 0, config: 0, cash: 0, day: 0 }, uform: null, cform: null, cTab: 'tw', homeOpen: false, loadErr: '', slow: false, cacheAt: 0,
-  auto: {}, autoErr: {}, twErr: '', twAt: 0, hol: [], rt: {}, rtErr: {}, rtMsg: '', rtSkip: {}, busyQ: {}, liveBusy: false, filter: 'all', only: '', quoted: false, quotedTw: false, secD: { o: {}, t: {} }, snap: null, month: '', ctab: 'perp', pm: '', shown: 100, hist: newHist(), ty: {}, gv: '', gb: 'ledger', form: null, saving: false, back: 'pos', watch: '', rg: null, hp: {}, hpErr: {}, hpBusy: {}, lists: null, listBusy: false, listErr: {}, q: '', qm: '' };
+  auto: {}, autoErr: {}, twErr: '', twAt: 0, hol: [], rt: {}, rtErr: {}, rtMsg: '', rtSkip: {}, busyQ: {}, liveBusy: false, filter: 'all', only: '', quoted: false, quotedTw: false, secD: { o: {}, t: {} }, snap: null, month: '', ctab: 'perp', pm: '', shown: 100, hist: newHist(), ty: {}, gv: '', gb: 'ledger', form: null, saving: false, back: 'pos', watch: '', rg: null, hp: {}, hpErr: {}, hpBusy: {}, lists: null, listBusy: false, listErr: {}, q: '', qm: '', twAnchor: null, twCashForm: null, prevTwAnchor: null };
 
 const pad = (n) => String(n).padStart(2, '0');
 const localNow = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
@@ -52,7 +52,7 @@ const getSort = () => { const [k, d] = store.get('sort').split(':'); return Core
 const lr = (v, mx) => `<div class="db" aria-hidden="true"><span>${v < 0 ? `<i style="width:${-v / mx * 100}%;background:var(--dn)"></i>` : ''}</span><span>${v > 0 ? `<i style="width:${v / mx * 100}%;background:var(--up)"></i>` : ''}</span></div>`;
 // ---------- 本日、本週、本月、自訂（持倉與記帳共用） ----------
 // 起點 = 開始日前一天的收盤價（加密與合約用台灣時間半夜 12 點），終點 = 現在，或結束日的收盤價
-const VER = 'v19'; // 要和 sw.js 的版本一起改
+const VER = 'v20'; // 要和 sw.js 的版本一起改
 const PER = { d: '本日', w: '本週', m: '本月', c: '自訂' }, LG = { mk: '商品', sec: '類股', tag: '標籤' };
 const getPer = () => PER[store.get('per')] ? store.get('per') : 'd';
 const getPper = () => PER[store.get('pper')] ? store.get('pper') : '';
@@ -454,7 +454,7 @@ ${capitalCard(H)}
 ${ledgerCard(C)}
 ${posFold}
 ${G.length ? `<h2>資產分布</h2>${tot > 0 ? `<div class="bar" aria-hidden="true">${usable.map((g) => `<i style="flex:${Math.max(g.v, 0)} 0 0;background:${g.color}"></i>`).join('')}</div>` : ''}
-<div>${G.map((g) => `<button class="row item" data-a="dist" data-v="${g.k}"><span class="row"><i class="dot" style="background:${g.color}"></i><span><span class="b">${g.n}</span><br><span class="s">${g.k === 'pp' ? '保證金 + 未實現損益' : g.count + ' 檔'}${g.miss ? `，${g.miss} 個缺報價` : ''}</span></span></span><span class="r"><span class="b">${g.none ? '缺報價' : hd ? '＊＊＊＊' : g.v === null ? money(g.raw, g.nat) : money(g.v, cur)}</span><br><span class="s">${g.none ? '' : g.v === null ? '缺匯率' : tot > 0 ? f(g.v / tot * 100, 1, 1) + '%' : ''} ›</span></span></button>`).join('')}</div>`
+<div>${G.map((g) => `<button class="row item" data-a="dist" data-v="${g.k}"><span class="row"><i class="dot" style="background:${g.color}"></i><span><span class="b">${g.n}</span><br><span class="s">${g.k === 'pp' ? C.open.length + ' 個倉位・保證金 + 未實現損益' : g.count + ' 檔'}${g.miss ? `，${g.miss} 個缺報價` : ''}</span></span></span><span class="r"><span class="b">${g.none ? '缺報價' : hd ? '＊＊＊＊' : g.v === null ? money(g.raw, g.nat) : money(g.v, cur)}</span><br><span class="s">${g.none ? '' : g.v === null ? '缺匯率' : tot > 0 ? f(g.v / tot * 100, 1, 1) + '%' : ''} ›</span></span></button>`).join('')}</div>`
     : loaded() ? `<div class="card"><h2>還沒有任何交易</h2><div>按下方「記一筆」輸入第一筆，會存進你的 Google 試算表「庫存」。</div><button class="btn pri" data-a="tab" data-v="add">記第一筆</button></div>` : ''}
 ${noLev ? `<div class="s">${noLev} 個合約還沒有槓桿資料，先當 1 倍計算，保證金和合約權益會偏高。到「持倉」的明細填上槓桿就會修正。</div>` : ''}<div class="g2"><div class="card" style="gap:3px"><span class="s">合約曝險（名目）</span><span class="b" style="font-size:19px">${hd ? '＊＊＊＊' : C.open.length ? (expoMiss && !expo ? '缺報價' : shown(expo, 'USDT')) : shown(0, 'USDT')}</span><span class="s">${expoMiss ? '有部位缺報價' : '不計入總值'}</span></div>
 <button class="card" style="gap:3px;border:0;text-align:left" data-a="month" data-v="${mon}"><span class="s">本月合約已實現</span><span class="b ${cls(mnet)}" style="font-size:19px">${hd ? '＊＊＊＊' : shown(mnet, 'USDT', 1)}</span><span class="s">平完 ${mc.n} 筆${mc.np ? `、部分 ${mc.np} 次` : ''}，看明細</span></button></div>
@@ -462,10 +462,35 @@ ${noLev ? `<div class="s">${noLev} 個合約還沒有槓桿資料，先當 1 倍
 </div>
 <div class="s">總值只算持倉，不含閒置現金。${uTxt()}</div></main>`;
 }
+// ---------- 台股總賺賠（v20）：一律台幣，跟隱藏金額一起遮住 ----------
+const decOf = (s) => { const v = String(s ?? '').replace(/[,，\s]/g, ''); return /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : null; };
+const pct2 = (x) => sg(x * 100, 2) + '%';
+const newTwCashForm = (open = false) => ({ open, t: localNow(), bank: '', pend: '', sign: 1 });
+function twCashInfo(C) {
+  const cap = Core.capital(S.cash, S.usdt), twRows = C.rows.filter((r) => r.mk === 'tw');
+  const ready = S.quotedTw || twRows.some((r) => !!S.autoErr[r.p.key]);
+  const rows = twRows.map((r) => ({ name: r.name, sym: r.sym, value: r.p.ok && r.u !== null ? r.cost + r.u : null, gap: gapOf(r.p) }));
+  return Core.twPnl(S.twAnchor, S.trades, S.cash, S.day, rows, cap.twHas ? cap.tw : null, ready);
+}
+function twPnlHtml(H) {
+  const P = twCashInfo(calc()), head = '<span class="s">台股總賺賠</span>';
+  const lnk = (a, t) => `<button class="lnk s" style="min-height:32px;color:inherit;text-align:left;text-decoration:underline" data-a="${a}">${t}</button>`;
+  if (P.reason === 'noPrincipal') return `<div class="cp" data-a="capTab" data-v="tw" style="cursor:pointer">${head}<div class="s">先記一筆放入</div>${lnk('twCashIn', '去記放入')}</div>`;
+  if (P.reason === 'noAnchor') return `<div class="cp" data-a="capTab" data-v="tw" style="cursor:pointer">${head}<div class="s">先填台股現金，才能算總賺賠</div>${lnk('twCashOpen', '去填台股現金')}</div>`;
+  if (P.reason === 'pending') return `<div class="cp" data-a="capTab" data-v="tw" style="cursor:pointer">${head}<div class="s">報價更新中</div></div>`;
+  if (P.reason === 'missingPrice') {
+    const names = P.missing.slice(0, 3).join('、') + (P.missing.length > 3 ? ` 等 ${P.missing.length} 檔` : '');
+    return `<div class="cp" data-a="capTab" data-v="tw" style="cursor:pointer">${head}<div class="s">${P.missing.length} 檔缺報價，先不算：${esc(names)}</div>${lnk('twMiss', '到持倉台股補報價')}</div>`;
+  }
+  return `<div class="cp" data-a="capTab" data-v="tw" style="cursor:pointer">${head}<div class="row" style="align-items:baseline;gap:8px"><b class="${cls(P.pnl)}" style="font-size:22px">${H(money(P.pnl, 'TWD', 1))}</b>${P.rate === null ? '' : `<span class="b ${cls(P.pnl)}">${H(pct2(P.rate))}</span>`}</div>
+<div class="s">${H(`股票 ${money(P.stock, 'TWD')} ＋ 現金 ${money(P.cash, 'TWD')} − 放入 ${money(P.principal, 'TWD')}`)}</div>
+${P.negativeCash ? '<div class="warn" role="alert">現金變成負的，可能有交易或放入沒記到，請重填餘額</div>' : ''}</div>`;
+}
 // 總覽本金卡：一律台幣，跟隱藏金額一起遮住
 function capitalCard(H) {
   const k = Core.capital(S.cash, S.usdt);
   return `<div class="card" style="gap:10px"><div class="row" style="align-items:flex-start"><span><span class="s">總投入本金</span><br><b style="font-size:24px">${H(money(k.total, 'TWD'))}</b></span>${k.extra > 0 ? `<span class="s r" style="flex:1">本金已全部拿回，另外多拿 ${H(money(k.extra, 'TWD'))}</span>` : ''}</div>
+${twPnlHtml(H)}
 <div class="g2" style="gap:8px"><div class="cp"><span class="s">台股本金</span><b>${H(money(k.tw, 'TWD'))}</b><span class="s">${H(`放入 ${money(k.twIn, 'TWD')}・拿出 ${money(k.twOut, 'TWD')}`)}</span></div>
 <div class="cp"><span class="s">U 本金（花的台幣）</span><b>${H(money(k.u, 'TWD'))}</b><span class="s">${H(`剩 ${f(k.qty, 2)} U・平均成本 ${k.rate === null ? '—' : f(k.rate, 4) + ' TWD'}`)}</span></div></div>
 <div class="g2" style="gap:8px"><button class="btn" data-a="capTab" data-v="tw">記台股資金進出</button><button class="btn" data-a="capTab" data-v="u">記買賣 U</button></div>
@@ -548,7 +573,9 @@ function onlyS() {
 function posPage() {
   const C0 = calc(); if (S.only && !C0.open.some((o) => oneP(o) === S.only) && !C0.rows.some((r) => oneR(r) === S.only)) S.only = ''; // 已經沒有這檔就回到全部
   const C = S.only ? { ...C0, open: C0.open.filter((o) => oneP(o) === S.only), rows: C0.rows.filter((r) => oneR(r) === S.only) } : C0, F = S.filter, show = (k) => F === 'all' || F === k;
-  let o = head('持倉', `<span class="hs">${C.rows.length + C.open.length} 個部位</span>`) + `<main>${notices(C)}${tabs('filter', [['all', '全部'], ['pp', '合約'], ['tw', '台股'], ['spot', '現貨']], F, '篩選')}`;
+  const cnt = { pp: C.open.length, tw: C.rows.filter((r) => r.mk === 'tw').length, spot: C.rows.filter((r) => r.mk !== 'tw').length };
+  cnt.all = cnt.pp + cnt.tw + cnt.spot;
+  let o = head('持倉', `<span class="hs">${C.rows.length + C.open.length} 個部位</span>`) + `<main>${notices(C)}${tabs('filter', [['all', '全部'], ['pp', '合約'], ['tw', '台股'], ['spot', '現貨']].map(([v, n]) => [v, `${n} <span class="s">${cnt[v]}</span>`]), F, '篩選')}`;
   const Z = getSort(), today = localNow().slice(0, 10), held = (t) => Z.k === 't' && t ? `<div class="s">${esc(t.slice(0, 10).replace(/-/g, '/'))} 開始，持有 ${f(Core.daysHeld(t, today))} 天</div>` : '';
   const pick = (l, fn) => Z.k ? Core.sortBy(l.map((x) => ({ ...fn(x), x })), Z.k, Z.d).map((i) => i.x) : l;
   // 沒有槓桿資料的合約，報酬率只能當 1 倍算（等於價格漲跌幅）
@@ -1030,7 +1057,7 @@ function addPage() {
 <button class="bx" data-a="timeS"><span><span class="s">時間</span><br><b id="tV">${F.live ? '現在' : when(F.t)}</b></span></button>
 <div id="calc" aria-live="polite"></div></div>
 <details class="more" ${S.more ? 'open' : ''}><summary data-a="moreT">備註</summary><div class="col"><label>備註（可不填）<input id="f-why" data-f="why" value="${esc(F.why)}"></label></div></details>
-<div class="s">填的是扣掉手續費和稅以後的實際賺賠。台股買賣原本的「當沖」開關仍然保留；同一次當沖只能選一種記法，兩邊都記會算兩次。這筆只計入已實現損益，不影響持倉、成本或投入本金。</div>
+<div class="s">填的是扣掉手續費和稅以後的實際賺賠。台股買賣原本的「當沖」開關仍然保留；同一次當沖只能選一種記法，兩邊都記會算兩次。這筆只計入已實現損益，不影響持倉、成本或投入本金；會自動加減台股現金。</div>
 ${dayRecordsHtml()}</main>`;
   }
   const P = isPerp(F), div = F.side === 'div', adj = F.side === 'adj', special = div || adj, info = F.sym ? symInfo(kindF(F), symOf(F)) : null, U = UNIT_N(F);
@@ -1215,9 +1242,53 @@ ${k.extra > 0 ? `<div class="warn">台股本金已全部拿回，另外多拿 ${
 <div class="g2 card"><div style="grid-column:1/-1">${kv('總投入本金', H(money(k.total, 'TWD')))}</div>${kv('台股本金', H(money(k.tw, 'TWD')))}${kv('U 本金', H(money(k.u, 'TWD')))}</div>
 ${tab === 'tw' ? cashSection(k) : uSection(b)}</main>`;
 }
+function twCashSection() {
+  const P = twCashInfo(calc()), H = hideTxt, a = S.twAnchor, F = (S.twCashForm ||= newTwCashForm());
+  const anchorLine = a ? `${when(a.t)} 填 ${H(money(num(a.bank) + num(a.pend), 'TWD'))}<span class="s">（餘額 ${H(money(num(a.bank), 'TWD'))}＋未入帳 ${H(money(num(a.pend), 'TWD'))}）</span>` : '還沒填餘額';
+  return `<section class="col" style="gap:10px"><div class="row"><h2>台股現金</h2><button class="lnk" data-a="twCashOpen">重填餘額</button></div>
+<div class="card" style="gap:6px"><span class="s">現在推算的現金</span><b style="font-size:20px;overflow-wrap:anywhere">${P.cash === null ? '還沒填' : H(money(P.cash, 'TWD'))}</b><span class="s">${anchorLine}</span></div>
+${P.cash !== null && P.cash < 0 ? '<div class="warn" role="alert">現金變成負的，可能有交易或放入沒記到，請重填餘額</div>' : ''}
+${F.open ? `<div class="card col" style="gap:10px"><label>時間<input id="tc-t" data-tc="t" type="datetime-local" max="${localNow()}" value="${esc(F.t)}"></label>
+<label>交割戶餘額（NT$，必填，可填 0）<input id="tc-bank" data-tc="bank" inputmode="decimal" autocomplete="off" value="${esc(F.bank)}"></label>
+<label>還沒入帳的淨額（可不填，要付錢出去選「要付出」）<input id="tc-pend" data-tc="pend" inputmode="decimal" autocomplete="off" value="${esc(F.pend)}"></label>
+${seg('twCashSign', [['1', '會入帳'], ['-1', '要付出']], String(F.sign), '未入帳正負')}
+<div class="s">填這個時間點的數字。之後的買賣、股利、放入拿出、台股當沖會自動加減；和交割戶對不上時再重填。</div>
+<div id="twCashCalc"></div></div>` : ''}</section>`;
+}
+function twCashCheck(F) {
+  const bank = decOf(F.bank), pendRaw = decOf(F.pend), err = [];
+  if (bank === null || bank < 0) err.push('交割戶餘額填 0 或正數');
+  if (F.pend.trim() !== '' && pendRaw === null) err.push('還沒入帳的淨額填數字');
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(F.t)) err.push('填時間'); else if (F.t > localNow()) err.push('時間在未來');
+  const pend = pendRaw === null ? 0 : pendRaw < 0 ? pendRaw : pendRaw * (F.sign === -1 ? -1 : 1);
+  return { rec: { t: F.t, bank: bank || 0, pend, at: Date.now(), del: false }, err };
+}
+function paintTwCash() {
+  const box = $('#twCashCalc'), F = S.twCashForm; if (!box || !F || !F.open) return;
+  const c = twCashCheck(F), H = hideTxt;
+  box.innerHTML = `<div class="card" style="gap:7px" aria-live="polite"><div class="row" style="font-size:14px"><span>起點現金</span><b>${c.err.length ? '—' : H(money(c.rec.bank + c.rec.pend, 'TWD'))}</b></div></div>
+<div class="g2" style="margin-top:12px"><button type="button" class="btn" data-a="twCashCancel">取消</button><button type="button" class="btn pri" data-a="twCashSave" ${c.err.length || S.saving || !loaded() ? 'disabled' : ''}>${S.saving ? '儲存中…' : '儲存餘額'}</button></div>
+${c.err.length ? `<div class="s" style="margin-top:6px">還要：${esc(c.err.join('、'))}</div>` : ''}`;
+}
+async function twCashSave() {
+  const F = S.twCashForm, c = twCashCheck(F); if (!F || c.err.length || S.saving) return;
+  S.saving = true; paintTwCash();
+  const prev = S.twAnchor;
+  try {
+    await write('config/twcash', () => ({ ...c.rec }));
+    S.prevTwAnchor = prev; S.twCashForm = null; render();
+    toast('已存到試算表', async () => {
+      try {
+        await write('config/twcash', () => S.prevTwAnchor ? { ...S.prevTwAnchor, del: false } : { t: '', bank: 0, pend: 0, del: true, at: Date.now() });
+        render(); toast('已復原台股現金起點');
+      } catch (e) { toast('沒有復原：' + why(e)); }
+    });
+  } catch (e) { toast('沒有儲存：' + why(e)); }
+  S.saving = false; paintTwCash(); paintC();
+}
 function cashSection(k) {
   const C = (S.cform ||= newC()), list = [...S.cash].sort((a, b) => b.t.localeCompare(a.t) || (b.at || 0) - (a.at || 0)), dels = S.db.cash.filter((r) => r.del && !r.bad), H = hideTxt;
-  return `<section class="col" style="gap:12px"><h2>${C.id ? '修改紀錄' : '記台股資金進出'}</h2>${C.id ? '<button class="lnk" style="text-align:left" data-a="cCancel">取消修改</button>' : ''}
+  return twCashSection() + `<section class="col" style="gap:12px"><h2>${C.id ? '修改紀錄' : '記台股資金進出'}</h2>${C.id ? '<button class="lnk" style="text-align:left" data-a="cCancel">取消修改</button>' : ''}
 ${seg('cSide', [['in', '放入'], ['out', '拿出']], C.side, '資金進出')}
 <label>時間<input id="c-t" data-c="t" type="datetime-local" value="${esc(C.t)}"></label>
 <label>台幣金額（NT$）<input id="c-twd" data-c="twd" inputmode="decimal" autocomplete="off" value="${esc(C.twd)}"></label>
@@ -1297,7 +1368,7 @@ function render() {
   $('nav').className = S.tab === 'add' ? 'dock' : ''; if (S.tab !== 'add') $('#dock')?.remove();
   $('#nav').innerHTML = S.tab === 'add' ? '' : [['home', '總覽'], ['pos', '持倉'], ['add', '記一筆'], ['stat', '統計'], ['closed', '已平倉']].map(([v, n]) => v === 'add' ? `<button data-a="tab" data-v="add" class="add" aria-label="記一筆"><span>${ic('add')}</span></button>` : `<button data-a="tab" data-v="${v}" ${S.tab === v || (v === 'home' && (['ledger', 'usdt', 'set'].includes(S.tab) || S.tab === 'grp')) ? 'aria-current="page"' : ''}>${ic(v)}${n}</button>`).join('');
   if (S.tab === 'add') paintCalc();
-  if (S.tab === 'usdt') { paintC(); paintU(); }
+  if (S.tab === 'usdt') { paintC(); paintU(); paintTwCash(); }
   // 只左右捲分頁列，不能用 scrollIntoView：它會連整頁一起捲回分頁列的位置
   const on = $('.tabs [aria-pressed=true]'), bar = on?.closest('.tabs'); if (bar) bar.scrollLeft += on.getBoundingClientRect().left - bar.getBoundingClientRect().left - (bar.clientWidth - on.offsetWidth) / 2; guard();
 }
@@ -1308,7 +1379,7 @@ function keepAt(fn) {
   if (Math.abs(scrollY - y) > 1) scrollTo(0, y);
 }
 // 資料更新時，正在輸入的頁面不重畫，免得游標跳掉
-const refresh = () => { if (S.tab === 'add') { if ($('#calc')) paintCalc(); else render(); const w = $('main > .warn'); if (w && loaded() && !S.bad) w.remove(); } else if (S.tab === 'usdt' && document.activeElement?.matches('input')) { paintC(); paintU(); } else if (S.tab === 'set' && document.activeElement?.matches('input,select')) return; else keepAt(render); };
+const refresh = () => { if (S.tab === 'add') { if ($('#calc')) paintCalc(); else render(); const w = $('main > .warn'); if (w && loaded() && !S.bad) w.remove(); } else if (S.tab === 'usdt' && document.activeElement?.matches('input')) { paintC(); paintU(); paintTwCash(); } else if (S.tab === 'set' && document.activeElement?.matches('input,select')) return; else keepAt(render); };
 
 // ---------- 對話框 ----------
 const dlg = $('#dlg');
@@ -1417,6 +1488,7 @@ function adopt() {
   const st = good(S.db.config).find((x) => x.id === 'settings');
   const sd = good(S.db.config).find((x) => x.id === 'sectors'); S.secD = { o: sd?.o || {}, t: sd?.t || {} };
   const sn = good(S.db.config).find((x) => x.id === 'snap'); S.snap = sn ? { last: sn.last, d: sn.d, w: sn.w, m: sn.m } : null;
+  const tc = good(S.db.config).find((x) => x.id === 'twcash' && !x.del && x.t); S.twAnchor = tc ? { t: tc.t, bank: num(tc.bank), pend: num(tc.pend), at: tc.at } : null;
   if (st && !cfgDirty) { const { id, rev, ...r } = structuredClone(st); S.cfg = merge(structuredClone(DEF), r); S.cfg.over = r.over || {}; }
 }
 const saveCache = () => store.set('cache', JSON.stringify({ at: Date.now(), url: store.get('url'), db: S.db, months: S.hist.months, auto: S.auto, rt: S.rt, hol: S.hol }));
@@ -1484,7 +1556,7 @@ async function commit(fn, undo, msg = '') {
 // 當沖損益：存好就留在當沖表單，清空金額和備註，提示寫出賺賠多少並附復原
 async function daySave(net) {
   const F = S.form; if (S.saving || !loaded()) return;
-  const rec = { id: F.id || uid(), net, t: F.t, note: F.why.trim(), at: F.at || Date.now(), del: false };
+  const rec = { id: F.id || uid(), mk: 'tw', net, t: F.t, note: F.why.trim(), at: F.at || Date.now(), del: false };
   S.saving = true; paintCalc();
   try {
     await write('day/' + rec.id, (c) => ({ ...(c || {}), ...rec }));
@@ -1671,11 +1743,17 @@ const act = {
   dayL: () => { store.set('per', 'd'); act.tab('ledger'); },
   tab: (v) => { if (v === 'usdt' && S.tab !== 'usdt') S.cTab = 'u'; goTab(v); },
   capTab: (v) => { S.cTab = v === 'u' ? 'u' : 'tw'; goTab('usdt'); },
+  twCashOpen: () => { const goto = () => { S.cTab = 'tw'; if (S.tab !== 'usdt') goTab('usdt'); }; S.twCashForm = newTwCashForm(true); goto(); render(); },
+  twCashCancel: () => { S.twCashForm = null; render(); },
+  twCashSign: (v) => { if (S.twCashForm) { S.twCashForm.sign = +v; render(); } },
+  twCashSave,
+  twCashIn: () => { S.cTab = 'tw'; S.cform = newC({ side: 'in' }); if (S.tab !== 'usdt') goTab('usdt'); render(); },
+  twMiss: () => { S.only = ''; S.filter = 'tw'; goTab('pos'); },
   homeOpen: () => { S.homeOpen = !S.homeOpen; render(); },
   cTab: (v) => { S.cTab = v === 'u' ? 'u' : 'tw'; render(); }, cSide: (v) => { S.cform.side = v; render(); }, cSave, cCancel: () => { S.cform = null; render(); },
   cEdit: (id) => { const r = S.cash.find((x) => x.id === id); S.cform = newC({ id, at: r.at, side: r.side, t: r.t, twd: String(r.twd), note: r.note || '' }); render(); scrollTo(0, 0); },
   cDel: async (id) => { try { await write('cash/' + id, (d) => d && { ...d, del: true }); if (S.cform?.id === id) S.cform = null; render(); toast('已刪除', () => act.restore('cash/' + id)); } catch (e) { toast('沒有刪除：' + why(e)); } },
-  dayEdit: (id) => { const r = S.day.find((x) => x.id === id); if (!r) return; S.back = 'add'; S.form = newForm('tw', 'spot', { side: 'day', daySign: Core.num(r.net) >= 0 ? 'win' : 'loss', live: false, id, at: r.at, t: r.t, size: String(Math.abs(Core.num(r.net))), why: r.note || '' }); S.tab = 'add'; render(); scrollTo(0, 0); },
+  dayEdit: (id) => { const r = S.day.find((x) => x.id === id); if (!r) return; S.back = 'add'; S.form = newForm(r.mk || 'tw', 'spot', { side: 'day', mk: r.mk || 'tw', daySign: Core.num(r.net) >= 0 ? 'win' : 'loss', live: false, id, at: r.at, t: r.t, size: String(Math.abs(Core.num(r.net))), why: r.note || '' }); S.tab = 'add'; render(); scrollTo(0, 0); },
   cur: (v) => { S.cfg.cur = v; if (['add', 'usdt', 'set'].includes(S.tab)) paintTop(); else keepAt(render); saveCfg(); }, filter: (v) => { S.filter = v; render(); }, onlyS, only: (v) => { S.only = v; S.filter = 'all'; if (dlg.open) dlg.close(); render(); scrollTo(0, 0); }, one: () => { store.set('one', store.get('one') ? '' : '1'); render(); },
   grp: (v) => { store.set('grp', v); dlg.close(); render(); }, per: (v) => { S.shown = 100; if (v === 'c') return rangeDlg('per'); store.set('per', v); render(); }, pper: (v) => { if (v === 'c') return rangeDlg('pper'); store.set('pper', v); render(); }, rq: rangeQuick, grpIn: (v) => openGrp(v), grpTo: (v) => { S.gv = v; render(); }, gs: (k) => { const z = getGs(); store.set('gsort', k + ':' + (z.k === k && z.d === 'desc' ? 'asc' : 'desc')); render(); }, back: goBack, dist: (k) => openGrp('mk|' + KIND_N[k === 'pp' ? 'cp' : k]), symIn: symDlg, hpRetry: () => { S.hpErr = {}; Object.values(S.hp).forEach((o) => Object.keys(o).forEach((k) => { if (o[k] === null) delete o[k]; })); render(); }, lgrp: (v) => { store.set('lgrp', v); render(); }, sec: secDlg,
   sort: (k) => { const z = getSort(); store.set('sort', k + ':' + (z.k === k ? (z.d === 'desc' ? 'asc' : 'desc') : Core.SORTS[k])); render(); act.sortS(); }, ctab: (v) => { S.ctab = v; render(); },
@@ -1737,6 +1815,7 @@ document.addEventListener('input', (e) => {
   else if (t.dataset.r) rangeIn(t);
   else if (t.dataset.u) { S.uform[t.dataset.u] = t.value; paintU(); }
   else if (t.dataset.c) { S.cform[t.dataset.c] = t.value; paintC(); }
+  else if (t.dataset.tc && S.twCashForm) { S.twCashForm[t.dataset.tc] = t.value; paintTwCash(); }
   else if (t.closest('form[data-submit=close]')) { if (t.name === 'qty') t.form.dataset.by = 'qty'; if (t.name === 'amt') t.form.dataset.by = t.value.trim() ? 'amt' : 'qty'; if (t.name === 'qty') syncClose(); estClose(); }
 });
 document.addEventListener('change', (e) => {
@@ -1804,7 +1883,7 @@ function setLink(u, k) {
   if (u !== store.get('url')) { try { localStorage.removeItem('cache'); } catch { /* 沒有也沒關係 */ } resetData(); }
   store.set('url', u); store.set('key', k);
 }
-function resetData() { S.db = { trades: [], positions: [], usdt: [], prices: [], config: [], cash: [], day: [] }; S.hist = newHist(); S.pm = ''; idb.clear(); S.uform = null; S.auto = {}; S.autoErr = {}; S.hol = []; S.twAt = 0; S.twErr = ''; S.rt = {}; S.rtErr = {}; S.rtMsg = ''; S.rtSkip = {}; S.quotedTw = false; S.cacheAt = 0; S.loadErr = ''; COL.forEach((c) => { S.ok[c] = 0; }); S.cfg = structuredClone(DEF); adopt(); }
+function resetData() { S.db = { trades: [], positions: [], usdt: [], prices: [], config: [], cash: [], day: [] }; S.hist = newHist(); S.pm = ''; idb.clear(); S.uform = null; S.auto = {}; S.autoErr = {}; S.hol = []; S.twAt = 0; S.twErr = ''; S.rt = {}; S.rtErr = {}; S.rtMsg = ''; S.rtSkip = {}; S.quotedTw = false; S.twAnchor = null; S.twCashForm = null; S.prevTwAnchor = null; S.cacheAt = 0; S.loadErr = ''; COL.forEach((c) => { S.ok[c] = 0; }); S.cfg = structuredClone(DEF); adopt(); }
 async function link(u, k, say, btn) {
   if (!goodUrl(u)) return say('網址不對：要以 https://script.google.com/macros/s/ 開頭，以 /exec 結尾。');
   if (!k) return say('請輸入密鑰。');
